@@ -1,25 +1,29 @@
 // ==UserScript==
-// @name         DeepSeek Original + Gopath Email TurboCheck AutoClose v12.3.2 (LiveChat + ChatGacor Compact)
+// @name         DeepSeek Original + Gopath Email TurboCheck AutoClose v15.1 (Fix Silang Merah)
 // @namespace    http://tampermonkey.net/
-// @version      12.3.2
-// @description  DeepSeek lengkap + pemeriksaan email Gopath segera setelah paste; tanpa pemeriksaan duplikat; tab pekerja otomatis ditutup; indikator centang/X saja.
-// @match        https://agwl2.admitoto.com/agentnewplayer.php*
+// @version      15.1
+// @description  Bubble LiveChat dengan pengecekan email otomatis. Teks "Email telah di pakai" = SILANG MERAH, email tersedia = centang hijau. Membaca status asli situs dan auto-close tab.
+// @match        https://agwl2.suksesbogil.com/*
 // @match        https://my.livechatinc.com/*
-// @match        https://app.chatgacor.com/app/*/my-chats*
+// @match        https://app.chatgacor.com/*
 // @match        https://gopath.id/link_linetogel/register*
 // @match        https://www.gopath.id/link_linetogel/register*
 // @match        https://gopath.id/register*
 // @match        https://www.gopath.id/register*
+// @match        https://line79047.com/register*
+// @match        https://www.line79047.com/register*
 // @match        https://line38602.com/register*
 // @match        https://www.line38602.com/register*
 // @match        https://*.line38602.com/register*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_openInTab
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_getValue
 // @grant        GM_addValueChangeListener
+// @grant        GM_removeValueChangeListener
 // @grant        unsafeWindow
-// @connect      agwl2.admitoto.com
+// @connect      agwl2.suksesbogil.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -27,15 +31,13 @@
     'use strict';
 
     /* =====================================================================
-       ============ BAGIAN 1: ADMITOTO — KONSTANTA & UTIL ============
+       ============ BAGIAN 1: SUKSESBOGIL — KONSTANTA & UTIL ============
        ===================================================================== */
-    const REG_URL  = 'https://agwl2.admitoto.com/agentnewplayer.php';
-    const LIST_URL = 'https://agwl2.admitoto.com/agentplayerlist.php';
-    const OLD_LIST_URL = 'https://agwl2.admitoto.com/agentplayerlist_old.php';
+    const REG_URL  = 'https://agwl2.suksesbogil.com/agentnewplayer.php';
+    const LIST_URL = 'https://agwl2.suksesbogil.com/agentplayerlist.php';
+    const OLD_LIST_URL = 'https://agwl2.suksesbogil.com/agentplayerlist_old.php';
     const LIST_PATHS = ['/agentplayerlist.php','/agentplayerlist_old.php'];
-    // Dua situs chat resmi untuk menampilkan bubble yang sama.
-    const CHAT_PARENTS = ['https://my.livechatinc.com', 'https://app.chatgacor.com'];
-    const ORIGIN   = 'https://agwl2.admitoto.com';
+    const ORIGIN   = 'https://agwl2.suksesbogil.com';
     const BANKS = ['BCA','BRI','BNI','BSI','CIMB','MANDIRI','DANAMON','MAYBANK',
                    'BANK JAGO','SEABANK','DANA','OVO','LINK AJA','GOPAY'];
 
@@ -81,7 +83,7 @@
         }
         return new Promise((resolve, reject) => {
             if (typeof GM_xmlhttpRequest !== 'function') {
-                reject(new Error('Izin Tampermonkey belum aktif. Simpan seluruh skrip v9.29, lalu muat ulang LiveChat.')); return;
+                reject(new Error('Izin Tampermonkey belum aktif.')); return;
             }
             GM_xmlhttpRequest({
                 method, url: destination.href,
@@ -95,16 +97,16 @@
                         reject(new Error('Sesi admin tidak aktif. Login admin sekali, lalu klik Cek Ulang.')); return;
                     }
                     if (response.status < 200 || response.status >= 300) {
-                        reject(new Error('Admin mengembalikan HTTP ' + response.status + '. Coba Cek Ulang.')); return;
+                        reject(new Error('Admin mengembalikan HTTP ' + response.status + '.')); return;
                     }
                     const doc = new DOMParser().parseFromString(response.responseText || '', 'text/html');
                     if (doc.querySelector('input[type="password"],input[name="entered_login"],form[action*="login"]')) {
-                        reject(new Error('Sesi admin tidak aktif. Login admin sekali, lalu klik Cek Ulang.')); return;
+                        reject(new Error('Sesi admin tidak aktif.')); return;
                     }
                     resolve({doc, url:finalURL.href});
                 },
-                onerror() { reject(new Error('Request admin gagal. Periksa izin akses agwl2.admitoto.com di Tampermonkey.')); },
-                ontimeout() { reject(new Error('Pencarian melewati 20 detik. Klik Cek Ulang.')); },
+                onerror() { reject(new Error('Request admin gagal. Periksa izin akses.')); },
+                ontimeout() { reject(new Error('Pencarian melewati 20 detik.')); },
                 onabort() { reject(new Error('Pencarian dibatalkan.')); }
             });
         });
@@ -148,7 +150,7 @@
                 if (option) return {input:boxes[0], selector, option};
             }
         }
-        throw new Error('Kolom pencarian ' + (kind === 'uid' ? 'User ID' : 'rekening') + ' belum dikenali. Perlu menyesuaikan form halaman daftar admin.');
+        throw new Error('Kolom pencarian ' + (kind === 'uid' ? 'User ID' : 'rekening') + ' belum dikenali.');
     }
 
     function buildSearch(page, kind, value) {
@@ -188,7 +190,7 @@
         const page = await adminRequest(LIST_URL);
         const request = buildSearch(page, kind, value);
         const result = await adminRequest(request.url,request.method,request.body);
-        return directReadResult(result.doc,kind,value, verifiedSearch(result.doc,kind,value)) || {state:'unknown',message:'Respon admin belum dikenali; hasil tidak dianggap tersedia.'};
+        return directReadResult(result.doc,kind,value, verifiedSearch(result.doc,kind,value)) || {state:'unknown',message:'Respon admin belum dikenali.'};
     }
 
     function extractChatAccounts(text) {
@@ -206,7 +208,7 @@
     document.addEventListener('selectionchange', () => {
         const selection = window.getSelection();
         const anchor = selection?.anchorNode?.parentElement;
-        if (!selection || selection.isCollapsed || !anchor || anchor.closest('#admitoto-hub,nav,aside,[role="navigation"]')) return;
+        if (!selection || selection.isCollapsed || !anchor || anchor.closest('#suksesbogil-hub,nav,aside,[role="navigation"]')) return;
         const raw = selection.toString().trim();
         const digits = raw.replace(/[\s.\-\u200B-\u200D\uFEFF]/g,'');
         const numbers = /^[0-9]{5,25}$/.test(digits) ? [digits] : extractChatAccounts(raw);
@@ -217,27 +219,24 @@
         const visible = el => !el.closest('[hidden],[aria-hidden="true"]') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
         const selected = window.getSelection();
         const anchor = selected?.anchorNode?.parentElement;
-        if (selected && !selected.isCollapsed && anchor && !anchor.closest('#admitoto-hub') && !anchor.closest('nav,aside,[role="navigation"]')) {
+        if (selected && !selected.isCollapsed && anchor && !anchor.closest('#suksesbogil-hub') && !anchor.closest('nav,aside,[role="navigation"]')) {
             const candidates = extractChatAccounts(selected.toString());
             if (candidates.length) return candidates;
             const digits = selected.toString().trim().replace(/[\s.\-\u200B-\u200D\uFEFF]/g,'');
             if (/^[0-9]{5,25}$/.test(digits)) return [digits];
         }
         if (selectedAccount && selectedAccount.route === location.href && Date.now() - selectedAccount.time < 120000) return [selectedAccount.number];
-        // ChatGacor memakai antarmuka terpisah. Baca hanya area percakapan
-        // yang sedang terlihat, bukan daftar chat di panel kiri.
         if (location.hostname === 'app.chatgacor.com') {
             const fromGacor = chatGacorActiveAccounts(visible);
             if (fromGacor.length) return fromGacor;
         }
         const selectors = '[role="log"],[data-testid*="message-list"],[data-testid*="messages-list"],[data-testid*="chat-messages"],[class*="MessageList"],[class*="messageList"],[class*="messagesList"],[aria-label="Chat messages"]';
-        const candidates = [...document.querySelectorAll(selectors)].filter(visible).filter(el => !el.closest('#admitoto-hub,nav,aside,[role="navigation"]'));
+        const candidates = [...document.querySelectorAll(selectors)].filter(visible).filter(el => !el.closest('#suksesbogil-hub,nav,aside,[role="navigation"]'));
         const roots = candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)));
         if (roots.length !== 1) return [];
         return extractChatAccounts(roots[0].innerText);
     }
 
-    // Pembaca tambahan untuk antarmuka ChatGacor. Pembaca LiveChat tetap asli.
     function chatGacorActiveAccounts(visible) {
         const selectors = [
             '[role="log"]', '[aria-label*="messages" i]', '[aria-label*="conversation" i]',
@@ -248,7 +247,7 @@
             '[class*="chat-history" i]', '[class*="conversation-messages" i]',
             '[class*="conversation-body" i]', '[class*="chat-body" i]'
         ];
-        const skip = '#admitoto-hub,nav,aside,[role="navigation"],[role="menu"],[role="dialog"],form';
+        const skip = '#suksesbogil-hub,nav,aside,[role="navigation"],[role="menu"],[role="dialog"],form';
         const seen = new Set();
         const candidates = [];
         for (const selector of selectors) {
@@ -261,7 +260,6 @@
                 if (text.length < 5 || text.length > 120000) continue;
                 const numbers = extractChatAccounts(text);
                 if (!numbers.length) continue;
-                // Utamakan wadah pesan yang spesifik dibanding panel besar.
                 const tag = [el.className,el.id,el.getAttribute('data-testid'),el.getAttribute('aria-label')].join(' ');
                 const score = (/message|messages/i.test(tag) ? 4 : 0) +
                     (/chat|conversation/i.test(tag) ? 2 : 0) +
@@ -274,8 +272,6 @@
         if (!candidates.length) return [];
         candidates.sort((a,b) => b.score - a.score || a.area - b.area);
         const best = candidates[0];
-        // Jika dua panel yang tidak berkaitan sama-sama cocok, jangan ambil
-        // rekening dari percakapan yang mungkin bukan chat aktif.
         const competitors = candidates.filter(c => c !== best && !best.el.contains(c.el) &&
             !c.el.contains(best.el) && c.score >= best.score);
         if (competitors.length) return [];
@@ -733,7 +729,7 @@
         const failure = messages.find(m => bad.test(m));
         if (failure) return {ok:false,message:failure.slice(0,220)};
         const success = messages.find(m => good.test(m));
-        return success ? {ok:true,message:success.slice(0,220)} : {ok:null,message:'Admin sudah membalas, tetapi status pendaftaran belum dapat dipastikan. Data tetap tersimpan di bubble; periksa User ID sebelum mengirim ulang.'};
+        return success ? {ok:true,message:success.slice(0,220)} : {ok:null,message:'Admin sudah membalas, tetapi status pendaftaran belum dapat dipastikan.'};
     }
 
     function logDate(now = new Date()) {
@@ -784,50 +780,282 @@
     const _host = location.hostname.toLowerCase();
     const _path = location.pathname;
 
-    // (A) LiveChat atau ChatGacor → bubble Admitoto asli tanpa mengubah fitur.
-    if (_host === 'my.livechatinc.com' ||
-        (_host === 'app.chatgacor.com' && /^\/app\/\d+\/my-chats(?:\/|$)/.test(_path))) {
-        if (document.readyState === 'loading')
+    const adminPage = _host === 'agwl2.suksesbogil.com';
+    const chatPage = _host === 'my.livechatinc.com' || _host === 'app.chatgacor.com';
+    if (chatPage || adminPage) {
+        if (window.top !== window.self || (adminPage && window.opener && window.name === 'suksesbogil-bridge')) return;
+        if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', mountBubble, { once: true });
-        else mountBubble();
+        } else {
+            mountBubble();
+        }
         return;
     }
 
-    // (B) Halaman admin Admitoto → bridge
-    if (_host === 'agwl2.admitoto.com' && _path === '/agentnewplayer.php') {
-        installBridge();
-        return;
-    }
-
-    // (C) Halaman register Linetogel → cek email
     const isLinetogelHost =
         _host === 'gopath.id' || _host === 'www.gopath.id' ||
         _host === 'line38602.com' || _host === 'www.line38602.com' ||
         _host.endsWith('.line38602.com');
-    if (isLinetogelHost && /\/register/i.test(_path)) {
+    const isPrefillDestination = (_host === 'line79047.com' || _host === 'www.line79047.com') && /^\/register\/?$/i.test(_path)
+        && (new URLSearchParams(location.search).has('isi_email') || new URLSearchParams(location.hash.slice(1)).has('isi_email'));
+    if (isPrefillDestination || (isLinetogelHost && /\/register/i.test(_path))) {
         if (document.readyState === 'loading')
             document.addEventListener('DOMContentLoaded', startGopathRegisterTools, { once: true });
         else startGopathRegisterTools();
         return;
     }
 
+    /* =====================================================================
+       FUNGSI UNTUK MENDETEKSI STATUS ASLI SITUS TARGET (v15.1 — diperbaiki)
+       ---------------------------------------------------------------------
+       Aturan hasil:
+       - Ada teks "Email telah di pakai" / "telah dipakai" / "sudah
+         terdaftar" / "already used" (di mana pun: toast, popup, atau
+         di bawah kolom)  ->  SILANG MERAH (invalid).
+       - Ada ikon/class centang situs (fa-check, is-valid, has-success)
+         atau teks "tersedia / belum terdaftar / email valid"
+         ->  CENTANG HIJAU (valid).
+       Perbaikan utama vs v15.0:
+       1. Pencocokan teks menghapus spasi dulu, jadi "telah di pakai",
+          "telah dipakai", "Telah Di Pakai!" semuanya terdeteksi.
+       2. Kata "valid" generik tidak lagi dianggap sukses — dulu teks
+          "Email tidak valid" ikut dianggap hijau (substring "valid"),
+          dan teks bantu statis memicu centang palsu.
+       3. Ikon/class hanya dibaca di sekitar kolom email, bukan
+          document.body.innerHTML penuh (dulu kata "check"/"cross" di
+          bagian lain halaman membuat hasil saling menimpa).
+       ================================================================ */
+    function detectNativeStatus(field) {
+        if (!field || !field.isConnected) return { state: 'pending', message: '' };
+
+        const normLine = s => String(s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+        const flat = s => normLine(s).toLowerCase().replace(/[\s._\-]/g, '');
+
+        // Frasa ERROR — diuji pada teks yang spasi/tanda bacanya dihapus.
+        const ERROR_FLAT = new RegExp([
+            '(?<!belum)(?:telah|sudah|pernah)di?(?:pakai|pake|gunakan)',
+            '(?<!belum)(?:telah|sudah)terdaftar',
+            '(?<!belum)terdaftarsebelumnya',
+            '(?<!belum)terpakai',
+            'email(?:sudah|telah)?ada',
+            'emailganda',
+            'duplicateemail',
+            'emailduplicate',
+            'already(?:used|taken|registered|exists|inuse)',
+            'alreadybeentaken',
+            'beentaken',
+            'gunakanemail(?:yang)?lain',
+            'notavailable',
+            'tidaktersedia',
+            'emailtidakvalid',
+            'emailinvalid',
+            'invalidemail'
+        ].join('|'));
+
+        const NEGATION_RE = /\btidak\b|\binvalid\b|\bgagal\b|\bsalah\b|\bbukan\b|\bmasukkan\b|\bformat\b|\bcontoh\b|gunakan\s+\S+\s+lain/i;
+        const SUCCESS_WORD = /\b(?:tersedia|dapat\s*digunakan|bisa\s*digunakan|belum\s*terdaftar|belum\s*dipakai|belum\s*digunakan|belum\s*terpakai|available)\b/i;
+        const isSuccessText = text => {
+            const line = normLine(text);
+            if (!line || line.length > 60 || NEGATION_RE.test(line)) return false;
+            const low = line.toLowerCase();
+            if (/\be-?mail\b/i.test(low)) return SUCCESS_WORD.test(low) || /^(?:e-?mail\s*)?valid\b/.test(low);
+            return /^(?:tersedia|valid|available|ok|aman)\b[.!]*$/.test(low);
+        };
+
+        const classOf = el => (el.getAttribute && el.getAttribute('class')) || '';
+        const CROSS_CLASS = /fa-(times|xmark|close|ban|exclamation)|icon[-_]?(cross|error|invalid)|silang/i;
+        const CHECK_CLASS = /fa-(check|circle-check|checkmark)|icon[-_]?(check|success)/i;
+        const CROSS_CHARS = ['\u00d7', '\u2715', '\u2716', '\u2717', '\u2718'];
+        const CHECK_CHARS = ['\u2713', '\u2714', '\u2611'];
+
+        // 1) Frasa error di seluruh halaman (toast/alert/pesan di bawah kolom)
+        //    -> langsung SILANG MERAH dengan teks asli situs sebagai pesan.
+        const bodyLines = String(document.body?.innerText || '').split(/\r?\n/).map(normLine).filter(Boolean);
+        const errorLine = bodyLines.find(line =>
+            line.length <= 120 && (/\be-?mail\b/i.test(line) || line.length <= 60) &&
+            ERROR_FLAT.test(flat(line)));
+        if (errorLine) return { state: 'invalid', message: errorLine };
+
+        // 2) Sinyal di sekitar kolom email: class is-invalid/has-error, aria-invalid.
+        const scope = field.closest('.form-group,.input-group,.form-field,.field,.form-floating,.mb-3,.mb-4,td,li')
+            || field.parentElement;
+        if (scope) {
+            if (/is-invalid|has-error|error\b|invalid\b/i.test(classOf(field)) ||
+                /has-error|form-error|error\b/i.test(classOf(scope)) ||
+                field.getAttribute('aria-invalid') === 'true') {
+                const feedback = [...scope.querySelectorAll('.invalid-feedback,.error,.help-block,.text-danger,.form-text')]
+                    .map(el => normLine(el.textContent)).find(t => t && t.length > 1 && !/^\W+$/.test(t));
+                return { state: 'invalid', message: feedback || 'Email tidak dapat dipakai (situs menandai silang).' };
+            }
+            const crossEl = [...scope.querySelectorAll('i,span,em,b,svg')]
+                .find(el => CROSS_CLASS.test(classOf(el)));
+            if (crossEl) {
+                const near = normLine(crossEl.closest('div,span,td,li')?.textContent || '').slice(0, 100);
+                return { state: 'invalid', message: near || 'Email telah di pakai (silang merah).' };
+            }
+
+            // 3) Sinyal sukses di sekitar kolom: teks/class/ikon centang.
+            const goodFeedback = [...scope.querySelectorAll('.valid-feedback,.success,.help-block,.text-success,.form-text')]
+                .map(el => normLine(el.textContent)).find(t => t && isSuccessText(t));
+            if (goodFeedback) return { state: 'valid', message: goodFeedback };
+            if (/is-valid|has-success|success\b|valid\b/i.test(classOf(field)) ||
+                /has-success|form-success|success\b/i.test(classOf(scope))) {
+                return { state: 'valid', message: 'Email tersedia (situs menandai centang).' };
+            }
+            const checkEl = [...scope.querySelectorAll('i,span,em,b,svg')]
+                .find(el => CHECK_CLASS.test(classOf(el)));
+            if (checkEl) return { state: 'valid', message: 'Email tersedia (ikon centang situs).' };
+
+            // 4) Simbol ✕ / ✓ pada elemen kecil SETELAH kolom email.
+            const afterField = el => !!(el.compareDocumentPosition &&
+                (field.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+            const symbolEl = [...scope.querySelectorAll('i,span,b,em,strong,svg')]
+                .filter(afterField)
+                .find(el => {
+                    const t = normLine(el.textContent);
+                    return t.length === 1 && (CROSS_CHARS.includes(t) || CHECK_CHARS.includes(t));
+                });
+            if (symbolEl) {
+                const sym = normLine(symbolEl.textContent);
+                return CROSS_CHARS.includes(sym)
+                    ? { state: 'invalid', message: 'Email telah di pakai (silang merah).' }
+                    : { state: 'valid', message: 'Email tersedia (centang hijau).' };
+            }
+        }
+
+        // 5) Frasa sukses di seluruh halaman (baris pendek, tanpa kata negasi).
+        const successLine = bodyLines.find(isSuccessText);
+        if (successLine) return { state: 'valid', message: successLine };
+
+        return { state: 'pending', message: '' };
+    }
+
     function startGopathRegisterTools() {
         if (window.top !== window.self) return;
-        installGopathBackgroundWorker();
-        // Pada tab pekerja latar belakang tidak tampilkan bubble kedua.
-        if (!new URLSearchParams(location.search).has('tm_email_worker')) {
-            mountLinetogelEmailChecker();
+        const token = new URLSearchParams(location.hash.slice(1)).get('isi_email')
+            || new URLSearchParams(location.search).get('isi_email');
+        if (!token) return;
+
+        const key = 'gopath_form_prefill_' + token;
+        const firstJob = GM_getValue(key, null);
+        if (!firstJob || firstJob.token !== token || Date.now() >= firstJob.until) return;
+
+        GM_setValue(key, { ...firstJob, connected: true });
+
+        const selector = 'input#email[name="email"][type="email"]';
+        function locateField(doc, seen = new Set()) {
+            if (!doc || seen.has(doc)) return null;
+            seen.add(doc);
+            const field = [...doc.querySelectorAll(selector)].find(el =>
+                !el.disabled && !el.readOnly && el.getClientRects().length);
+            if (field) return field;
+            for (const frame of doc.querySelectorAll('iframe')) {
+                const nested = locateField(frame.contentDocument, seen);
+                if (nested) return nested;
+            }
+            return null;
+        }
+
+        let observer = null;
+        let pollTimer = null;
+        let activeField = null;
+        let hasReported = false;
+        let hasClosed = false;
+
+        // Laporkan hasil SEKALI ke bubble (via GM storage), lalu tutup tab.
+        function report(state, message) {
+            if (hasReported || !state || state === 'pending') return;
+            const job = GM_getValue(key, null);
+            if (!job || job.token !== token) return;
+            hasReported = true;
+            GM_setValue(key, { ...job, emailStatus: state, emailMessage: message || '' });
+            if (!hasClosed) {
+                hasClosed = true;
+                setTimeout(() => {
+                    try { if (observer) observer.disconnect(); } catch {}
+                    clearInterval(pollTimer);
+                    window.close();
+                }, 600);
+            }
+        }
+
+        function evaluate() {
+            if (hasReported) return;
+            if (!activeField || !activeField.isConnected) {
+                const found = locateField(document);
+                if (found) activeField = found;
+            }
+            if (!activeField) return;
+            const statusObj = detectNativeStatus(activeField);
+            report(statusObj.state, statusObj.message);
+        }
+
+        function startObserving(field) {
+            activeField = field;
+            if (observer) observer.disconnect();
+            if (!document.body) return;
+            observer = new MutationObserver(evaluate);
+            observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+            evaluate(); // sebagian situs memvalidasi seketika setelah blur
+            clearInterval(pollTimer);
+            pollTimer = setInterval(() => {
+                const job = GM_getValue(key, null);
+                if (!job || job.token !== token || Date.now() >= job.until) {
+                    clearInterval(pollTimer);
+                    try { if (observer) observer.disconnect(); } catch {}
+                    setTimeout(() => { try { window.close(); } catch {} }, 200);
+                    return;
+                }
+                evaluate();
+            }, 700);
+            setTimeout(evaluate, 1500);
+            setTimeout(evaluate, 3000);
+        }
+
+        function refill(field, job) {
+            const view = field.ownerDocument.defaultView;
+            const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value').set;
+            try { field.focus({ preventScroll: true }); } catch {}
+            setter.call(field, job.email);
+            // Kirim event lengkap agar framework (React/Vue/jQuery) mendeteksi perubahan
+            field.dispatchEvent(new view.Event('input', { bubbles: true }));
+            field.dispatchEvent(new view.Event('change', { bubbles: true }));
+            field.dispatchEvent(new view.Event('focusout', { bubbles: true }));
+            try { field.blur(); } catch {}
+            startObserving(field);
+        }
+
+        let previousField = null;
+        const fill = () => {
+            const job = GM_getValue(key, null);
+            if (!job || job.token !== token || Date.now() >= job.until) return true;
+
+            const field = locateField(document);
+            if (!field) return false;
+
+            if (previousField !== field || field.value !== job.email) {
+                previousField = field;
+                refill(field, job);
+                return false;
+            }
+            GM_setValue(key, { ...job, filled: true });
+            return true;
+        };
+
+        if (!fill()) {
+            const timer = setInterval(() => { if (fill()) clearInterval(timer); }, 250);
+            setTimeout(() => { clearInterval(timer); }, 120000);
         }
     }
 
     /* =====================================================================
-       ██ BUBBLE DI LIVECHAT (ADMITOTO) + EMAIL CHECKER
+       ██ BUBBLE DI LIVECHAT (SUKSESBOGIL) + EMAIL CHECKER
        ===================================================================== */
     function mountBubble() {
-        if (window.top !== window.self || document.getElementById('admitoto-hub')) return;
+        if (window.top !== window.self || document.getElementById('suksesbogil-hub')) return;
 
         const host = document.createElement('div');
-        host.id = 'admitoto-hub';
+        host.id = 'suksesbogil-hub';
         host.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647;font:13px/1.5 system-ui';
         const root = host.attachShadow({ mode: 'open' });
 
@@ -875,11 +1103,38 @@
         .eye,.regen{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:29px;height:30px;border-radius:6px;color:#47657b}.regen{right:36px;font-size:20px;color:#176b5b}.eye svg{width:17px;height:17px}
         .eye:hover,.regen:hover{background:#e0eee9}.eye[aria-pressed=true]{color:#14664f;background:#e0f3ea}
         .chip{display:none!important}
-        .email-check-status{margin:-3px 0 3px 116px;padding:7px 10px;border:1px solid #cbd7e2;border-radius:8px;background:#f2f6fa;color:#486075;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
-        .email-check-status[data-state=checking]{border-color:#a3bce3;background:#eef5ff;color:#235787}
-        .email-check-status[data-state=ok]{border-color:#87caa3;background:#e8f8ed;color:#216141;font-weight:700}
-        .email-check-status[data-state=err]{border-color:#e6a2ad;background:#fff0f2;color:#ad3047;font-weight:700}
-        .email-check-status[data-state=warn]{border-color:#e1c37e;background:#fff7e6;color:#805b10}
+
+        /* CSS Area pesan email (v15.1: silang merah = email telah di pakai, centang hijau = tersedia) */
+        .email-status-row {
+            grid-column: 2;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: -6px;
+            margin-bottom: 4px;
+            min-height: 20px;
+        }
+        .email-check-status {
+            font-size: 11px;
+            font-weight: 600;
+            color: #8fa1b3;
+            margin: 0;
+        }
+        .email-check-status[data-state=ok] { color: #39cc80; }
+        .email-check-status[data-state=err] { color: #ff6c7b; }
+        .email-check-status[data-state=waiting] { color: #e2c58d; }
+
+        .field:has(#gopathEmailStatus){position:relative}
+        .field input[name=email]{padding-right:34px!important}
+        .field input[name=email][data-check=ok]{border-color:#39cc80!important;box-shadow:0 0 0 3px #39cc8026!important}
+        .field input[name=email][data-check=err]{border-color:#ff6c7b!important;box-shadow:0 0 0 3px #ff6c7b26!important}
+        #gopathEmailStatus{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:20px;font-weight:800;line-height:1}
+        #gopathEmailStatus[data-state=ok]{color:#39cc80}
+        #gopathEmailStatus[data-state=err]{color:#ff6c7b}
+        #gopathEmailStatus[data-state=waiting]{color:#e2c58d}
+        .email-open-btn { padding:4px 8px; border-radius:6px; background:#165d70; color:#fff; font-size:10px; font-weight:700; border:none; cursor:pointer; white-space:nowrap; }
+        .email-open-btn:hover { background:#104b5b; }
+
         .userid-status{display:flex;align-items:flex-start;gap:8px;margin:8px 0 0 116px;padding:9px 10px;border:1px solid #c9d7e3;border-left-width:3px;border-radius:8px;background:#f0f5fa;color:#425e76}
         .uid-symbol{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:#dce7f0;color:#3a5871;font-size:16px;font-weight:750}
         .uid-title{display:block;font-size:11px;font-weight:750;line-height:1.5;overflow-wrap:anywhere}.uid-detail{display:block;font-size:11px;line-height:1.55;margin-top:2px;overflow-wrap:anywhere}
@@ -901,13 +1156,13 @@
         .result-tools{display:flex;align-items:center;gap:10px;margin-top:10px}.copy-result{padding:9px 13px;border-radius:8px;background:#216a49;color:#fff;font-size:12px;font-weight:700}.copy-result:hover{background:#185337}.copy-feedback{flex:1;font-size:11px;color:#3c6650}
         footer{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;border-top:1px solid #e3eaf1;background:#f7f9fc;padding:8px 12px;font-size:10px;color:#536a7f;line-height:1.5}footer svg{width:12px;height:12px;flex:none;color:#367767}
         .launcher{position:relative;display:grid;place-items:center;width:58px;height:58px;border:1px solid #8ce4d0;border-radius:20px;background:linear-gradient(140deg,#1b4a61,#126f67);color:#fff;box-shadow:0 8px 24px #163d5940;cursor:grab;touch-action:none;user-select:none;transition:box-shadow .2s,transform .2s}
-        .launcher:hover{transform:translateY(-2px);box-shadow:0 12px 28px #163d5955}.launcher svg{width:27px;height:27px;pointer-events:none}.launcher .pulse{position:absolute;right:1px;top:1px;width:12px;height:12px;border:2px solid #fff;border-radius:50%;background:#77e8c1;pointer-events:none}
+        .launcher:active{cursor:grabbing}.launcher:hover{box-shadow:0 12px 28px #163d5955}.launcher svg{width:27px;height:27px;pointer-events:none}.launcher .pulse{position:absolute;right:1px;top:1px;width:12px;height:12px;border:2px solid #fff;border-radius:50%;background:#77e8c1;pointer-events:none}
         .launcher .tip{position:absolute;right:70px;white-space:nowrap;padding:9px 12px;border-radius:10px;background:#183e54;color:#fff;font-size:12px;box-shadow:0 5px 16px #17384a26;opacity:0;pointer-events:none;transform:translateX(5px);transition:opacity .18s,transform .18s}.launcher:hover .tip,.launcher:focus-visible .tip{opacity:1;transform:translateX(0)}
         .transport{position:fixed;left:-10000px;top:0;width:1024px;height:768px;opacity:0;pointer-events:none;border:0}.transport iframe{width:100%;height:100%;border:0}
         .toasts{position:fixed;right:16px;bottom:100px;display:flex;flex-direction:column;gap:8px;z-index:2147483647;width:min(360px,calc(100vw - 32px));pointer-events:none}
         .toast{display:flex;align-items:flex-start;gap:10px;padding:13px;border:1px solid #c4d3e0;border-radius:12px;background:#fff;color:#29475e;box-shadow:0 10px 35px #123a4d26;font-size:12px;line-height:1.55;opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:auto}.toast.show{opacity:1;transform:translateY(0)}
         .t-ico{display:grid;place-items:center;width:23px;height:23px;border-radius:7px;background:#e5eff8;color:#315f84;flex:none;font-weight:700}.t-msg{flex:1;overflow-wrap:anywhere}.toast-ok .t-ico{background:#d9f1e4;color:#216345}.toast-err .t-ico{background:#fbe2e8;color:#9c2945}.toast-warn .t-ico{background:#fff0cc;color:#79500b}
-        @container(max-width:390px){.grid>label,.userid-block label,.rekening-block label{grid-template-columns:1fr;gap:5px}.userid-status{margin-left:0}.regform{padding:12px}.form-card{padding:12px}.title strong{font-size:18px}.chat-import-top{align-items:flex-start;flex-wrap:wrap}}
+        @container(max-width:390px){.grid>label,.userid-block label,.rekening-block label{grid-template-columns:1fr;gap:5px}.userid-status{margin-left:0}.regform{padding:12px}.form-card{padding:12px}.title strong{font-size:18px}.chat-import-top{align-items:flex-start;flex-wrap:wrap}.email-status-row{grid-column:1/-1;margin-left:0}}
         @media(max-width:390px){.panel{border-radius:15px}header{padding:14px}.actions{padding:10px}.btn{padding:10px}.title small{font-size:10px}}
         @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
@@ -982,7 +1237,7 @@
         .launcher{background:radial-gradient(circle at 20% 10%,#ead5a535,transparent 55%),linear-gradient(135deg,#4a6270,#263b4a);border-color:#dbbe83;color:#f6dfb2;box-shadow:0 8px 25px #12202c70,inset 0 1px 0 #e7d4ab45}.launcher:before{border-color:#dcc49335}.launcher:hover{box-shadow:0 12px 32px #10273870}.launcher .pulse{border-color:#314453;background:#e4cc99}.launcher .tip{background:#2c404f;border-color:#9b8e72;color:#f9e8c5;font-size:14px}
         .toast{background:#293e4d;color:#f2f6f9;border-color:#708593;font-size:14px}.t-ico{background:#485b68;color:#f1dab0}
         button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:#e5c78c}
-        @container(max-width:440px){.grid>label,.userid-block label,.rekening-block label{grid-template-columns:1fr;gap:7px}.userid-status{margin-left:0}.regform{padding:16px}.title strong{font-size:21px}.chat-import-top{flex-wrap:wrap}.form-card{padding:0}}
+        @container(max-width:440px){.grid>label,.userid-block label,.rekening-block label{grid-template-columns:1fr;gap:7px}.userid-status{margin-left:0}.regform{padding:16px}.title strong{font-size:21px}.chat-import-top{flex-wrap:wrap}.form-card{padding:0}.email-status-row{grid-column:1/-1;margin-left:0}}
 
         .panel{border-radius:24px;border:1px solid #8d815f;background:radial-gradient(ellipse at 100% 0%,#b89b6120,transparent 45%),linear-gradient(155deg,#1d2c3b,#152331 70%);box-shadow:0 28px 80px #07111b80,0 8px 24px #07111b40,inset 0 1px 0 #fce4b72b}
         header{padding:23px 22px 21px;gap:14px;background:radial-gradient(ellipse at 95% 0%,#bda26d28,transparent 65%),linear-gradient(115deg,#1d3043,#294252);border-bottom:1px solid #bba16d6b}
@@ -1018,7 +1273,7 @@
         .password-choices input{width:15px;height:15px;margin:0;accent-color:#f25477;cursor:pointer;flex:none}
         .password-options small{display:block;margin-top:8px;color:#b9c8d3;font-size:11px;line-height:1.6}
         @container(max-width:440px){.password-options{margin-left:0}}
-        /* v12.3.2 — MODE RINGKAS: perubahan visual saja, semua fungsi lama tetap */
+        /* v15.0 — MODE RINGKAS */
         .panel{width:min(386px,calc(100vw - 20px));height:min(560px,calc(100dvh - 20px));min-width:min(310px,calc(100vw - 20px));min-height:min(320px,calc(100dvh - 20px));border-radius:15px;font-size:12px}
         header{padding:10px 12px;gap:9px}
         header:after{width:150px;height:150px;right:-50px;top:-90px}
@@ -1047,7 +1302,8 @@
         .eye svg{width:15px;height:15px}
         .regen{right:29px;font-size:18px}
         input[name=password]{padding-right:58px}
-        .email-check-status{margin-left:104px;font-size:10px;padding:5px 7px}
+        .email-status-row{margin-left:0;grid-column:1/-1;margin-top:-4px}
+        .email-check-status{font-size:10px;padding:2px 0}
         .userid-status{margin:6px 0 0 104px;padding:6px 7px;border-radius:7px;gap:6px}
         .uid-symbol{width:20px;height:20px;font-size:13px}
         .uid-title{font-size:10.5px}.uid-detail{font-size:10px;line-height:1.35}
@@ -1075,7 +1331,6 @@
         .launcher .tip{right:55px;font-size:11px;white-space:nowrap}
         .toasts{width:min(290px,calc(100vw - 24px))}
         .toast{font-size:11px;padding:8px 10px}
-        /* Batalkan aturan lama yang membuat semua label vertikal pada panel <=440px */
         @container(max-width:440px){
           header{padding:10px 12px;gap:9px}
           .title strong{font-size:16px}.title small{font-size:10px}
@@ -1100,7 +1355,7 @@
                     </svg>
                 </span>
                 <div class="title">
-                    <span class="eyebrow">ADMITOTO · LIVECHAT</span>
+                    <span class="eyebrow">SUKSESBOGIL · LIVECHAT</span>
                     <strong>Daftar pemain</strong>
                     <small>Isi data → klik Daftar → salin hasil</small>
                 </div>
@@ -1159,10 +1414,13 @@
                         <span class="lbl">Email</span>
                         <span class="field">
                             <input name="email" type="email" required placeholder="player@email.com">
-                            <span id="gopathEmailStatus" aria-hidden="true" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:20px;display:none;font-weight:800;"></span>
+                            <span id="gopathEmailStatus" aria-hidden="true"></span>
                         </span>
                     </label>
-                    <div class="email-check-status" id="gopathEmailMessage" data-state="idle" role="status" aria-live="polite">Tempel email untuk memeriksa otomatis di formulir Gopath.</div>
+                    <!-- Area pesan email -->
+                    <div class="email-status-row">
+                        <div class="email-check-status" id="gopathEmailMessage" data-state="idle" role="status" aria-live="polite">Tempel email atau klik Buka formulir.</div>
+                    </div>
 
                     <label>
                         <span class="lbl">Telepon</span>
@@ -1238,7 +1496,7 @@
             <footer><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Gunakan sesi admin aktif untuk memeriksa dan mendaftarkan pemain.</footer>
         </section>
 
-        <div class="transport"><iframe id="bridge" title="Admitoto" sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-modals allow-popups-to-escape-sandbox"></iframe></div>
+        <div class="transport"><iframe id="bridge" title="Suksesbogil" sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-modals allow-popups-to-escape-sandbox"></iframe></div>
 
         <button type="button" class="launcher" aria-expanded="false" aria-label="Buka formulir daftar pemain">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -1313,214 +1571,143 @@
         form.addEventListener('input', () => { ++importEpoch; });
         form.addEventListener('change', event => { if (event.target.name) ++importEpoch; });
 
-        // === PERBAIKAN v12: pemeriksaan email dari tab Gopath yang tidak aktif ===
-        // Iframe dihapus karena situs dapat memakai X-Frame-Options / frame-ancestors.
-        // Tab latar belakang dibuka saat dibutuhkan dan otomatis ditutup setelah hasil diterima.
-        const EMAIL_REQ_KEY = 'tm_gopath_email_req_v12';
-        const EMAIL_RES_KEY = 'tm_gopath_email_res_v12';
-        const EMAIL_HEARTBEAT_KEY = 'tm_gopath_email_heartbeat_v12';
-        const EMAIL_WORKER_URL = 'https://line38602.com/register?referral_code=504rf&tm_email_worker=1';
-        const emailStatusInd = $('#gopathEmailStatus');
-        const emailMessage = $('#gopathEmailMessage');
         const emailField = form.elements.email;
-        let emailDebounce = null;
-        let emailSequence = 0;
-        let emailPending = null;
-        let emailWorkerLaunchAt = 0;
-        let emailWorkerTab = null;
-        // Penanda agar heartbeat milik tab yang baru saja ditutup tidak membuat
-        // pemeriksaan berikutnya keliru mengira tab pekerja masih aktif.
-        let emailWorkerNeedsLaunch = false;
-        let observedEmailValue = emailField.value;
-        let emailLastResolved = null; // Hindari membuka tab lagi untuk email yang baru saja memperoleh hasil.
+        const message = $('#gopathEmailMessage');
+        const emailIcon = $('#gopathEmailStatus');
+        function setEmailStatus(state, detail) {
+            // v15.1: ok = centang hijau, err = silang merah, waiting = putar kuning.
+            emailIcon.textContent = state === 'ok' ? '✓' : state === 'err' ? '✕' : state === 'waiting' ? '⟳' : '';
+            emailIcon.dataset.state = state;
+            emailIcon.title = detail || '';
+            message.textContent = detail;
+            message.dataset.state = state;
+            emailField.dataset.check = state === 'ok' || state === 'err' ? state : '';
+        }
 
-        function closeOwnedEmailWorker() {
-            // HANYA tab yang dibuat lewat GM_openInTab; tab pengguna tidak disentuh.
-            const tab = emailWorkerTab;
-            if (!tab) return;
-            emailWorkerTab = null;
-            emailWorkerNeedsLaunch = true;
-            emailWorkerLaunchAt = 0;
+        let currentToken = null;
+        let cancelPrevious;
+
+        function openEmailForm() {
+            const email = emailField.value.trim();
+            cancelPrevious?.();
+            if (!email || !emailField.validity.valid) {
+                setEmailStatus('err', 'Periksa format alamat email.');
+                return;
+            }
+
+            const token = crypto.randomUUID();
+            currentToken = token;
+            const key = 'gopath_form_prefill_' + token;
+            const until = Date.now() + 120000;
+            let tab = null;
+            let listenerId = null;
+            const url = new URL('https://line79047.com/register?referral_code=504rf');
+            url.searchParams.set('isi_email', token);
+            url.hash = new URLSearchParams({ isi_email: token });
+
+            const markValid = msg => setEmailStatus('ok', msg || 'Email tersedia (centang hijau).');
+            const markInvalid = msg => setEmailStatus('err', msg || 'Email telah di pakai (silang merah).');
+
             try {
-                if (typeof tab.close === 'function') tab.close();
-                else console.warn('[Gopath email] Pengendali tab tidak menyediakan metode close().');
-            } catch (e) {
-                console.warn('[Gopath email] Gagal menutup tab pemeriksaan:', e);
+                GM_setValue(key, { token, email, until });
+                // Listener dipasang SEBELUM tab dibuka agar balasan cepat tidak terlewat.
+                if (typeof GM_addValueChangeListener === 'function') {
+                    listenerId = GM_addValueChangeListener(key, (name, oldValue, newValue) => {
+                        if (!newValue || newValue.token !== token) return;
+                        if (newValue.emailStatus === 'valid') { markValid(newValue.emailMessage); cancelPrevious?.(); }
+                        else if (newValue.emailStatus === 'invalid') { markInvalid(newValue.emailMessage); cancelPrevious?.(); }
+                    });
+                }
+                tab = GM_openInTab(url.href, { active: false, insert: true });
+            } catch {
+                if (listenerId !== null && typeof GM_removeValueChangeListener === 'function') {
+                    try { GM_removeValueChangeListener(listenerId); } catch {}
+                }
+                if (GM_getValue(key, null)?.token === token) GM_deleteValue(key);
+                setEmailStatus('err', 'Formulir gagal dibuka.');
+                return;
             }
+
+            setEmailStatus('waiting', 'Menunggu validasi dari situs…');
+
+            // Polling sebagai cadangan bila listener tidak terpicu.
+            const timer = setInterval(() => {
+                let job = null;
+                try { job = GM_getValue(key, null); } catch {}
+                if (!job || job.token !== token) {
+                    // Selesai lewat jalur listener — berhenti tanpa mengubah status.
+                    clearInterval(timer);
+                    currentToken = null;
+                    cancelPrevious = null;
+                    return;
+                }
+                if (Date.now() >= until) {
+                    setEmailStatus('err', 'Batas waktu 120 detik habis. Coba lagi.');
+                    cancelPrevious?.();
+                    return;
+                }
+                if (job.emailStatus === 'valid') { markValid(job.emailMessage); cancelPrevious?.(); }
+                else if (job.emailStatus === 'invalid') { markInvalid(job.emailMessage); cancelPrevious?.(); }
+                else if (job.filled) setEmailStatus('waiting', 'Memproses validasi…');
+                else if (job.connected) setEmailStatus('waiting', 'Mengisi kolom email…');
+            }, 300);
+
+            cancelPrevious = () => {
+                clearInterval(timer);
+                if (listenerId !== null && typeof GM_removeValueChangeListener === 'function') {
+                    try { GM_removeValueChangeListener(listenerId); } catch {}
+                }
+                try { GM_deleteValue(key); } catch {}
+                try { tab?.close?.(); } catch {}
+                currentToken = null;
+                cancelPrevious = null;
+            };
         }
 
-        function emailIndicator(status, message) {
-            const icons = { idle:'', checking:'⟳', ok:'✓', err:'✕', warn:'?' };
-            const colors = { checking:'#69a9ff', ok:'#31c888', err:'#ff667f', warn:'#e8b65e' };
-            emailStatusInd.style.display = icons[status] ? 'block' : 'none';
-            emailStatusInd.textContent = icons[status] || '';
-            emailStatusInd.style.color = colors[status] || '';
-            // Untuk hasil email: hanya indikator ✓ atau ✕ di dalam kolom.
-            // Pesan panjang tetap digunakan saat proses berjalan atau ada kendala.
-            const finalResult = status === 'ok' || status === 'err';
-            emailStatusInd.title = finalResult ? '' : message;
-            emailStatusInd.setAttribute('aria-label', status === 'ok' ? 'Email tersedia' : status === 'err' ? 'Email sudah digunakan' : message);
-            emailMessage.dataset.state = status;
-            emailMessage.textContent = finalResult ? '' : message;
-            emailMessage.hidden = finalResult;
-        }
-
-        function stopEmailCheck() {
-            clearTimeout(emailDebounce);
-            if (emailPending) clearTimeout(emailPending.timeout);
-            emailPending = null;
-            ++emailSequence;
-        }
-
-        function workerFresh() {
+        let observedEmail = '';
+        let pendingOpen;
+        function launchEmailForm() {
+            clearTimeout(pendingOpen);
+            observedEmail = emailField.value.trim();
             try {
-                const hb = GM_getValue(EMAIL_HEARTBEAT_KEY, null);
-                return hb && typeof hb.at === 'number' && Date.now() - hb.at < 5500;
-            } catch { return false; }
-        }
-
-        function ensureEmailWorker() {
-            // Sesudah tab ditutup, abaikan heartbeat sementara dari tab lama.
-            if (!emailWorkerNeedsLaunch && workerFresh()) return true;
-            if (!emailWorkerNeedsLaunch && Date.now() - emailWorkerLaunchAt < 10500) return true;
-            if (typeof GM_openInTab !== 'function') {
-                emailIndicator('warn', 'GM_openInTab tidak tersedia. Periksa izin Tampermonkey.');
-                return false;
-            }
-            try {
-                emailWorkerLaunchAt = Date.now();
-                emailWorkerTab = GM_openInTab(EMAIL_WORKER_URL, {
-                    active: false, insert: true, setParent: true
-                });
-                emailWorkerNeedsLaunch = false;
-                return true;
-            } catch (e) {
-                emailIndicator('warn', 'Tidak bisa membuka tab pemeriksaan di latar belakang: ' + (e.message || e));
-                return false;
+                openEmailForm();
+            } catch (error) {
+                setEmailStatus('err', 'Formulir gagal dibuka: ' + error.message);
             }
         }
 
-        function runBackgroundEmailCheck() {
-            const email = emailField.value.trim().toLowerCase();
-            clearTimeout(emailDebounce);
-            observedEmailValue = emailField.value;
-            // Event input, change, paste, dan blur sering dipicu oleh satu aksi paste.
-            // Jangan membatalkan atau mengirim request yang identik dua kali.
-            if (emailPending && emailPending.email === email) return;
-            if (emailLastResolved && emailLastResolved.email === email &&
-                Date.now() - emailLastResolved.at < 60000) {
-                emailIndicator(emailLastResolved.state, 'Hasil pemeriksaan terakhir untuk email ini.');
+        function detectEmail() {
+            const value = emailField.value.trim();
+            if (value === observedEmail) return;
+            observedEmail = value;
+            clearTimeout(pendingOpen);
+            cancelPrevious?.();
+            if (!value || !emailField.validity.valid) {
+                setEmailStatus(value ? 'err' : 'idle', value ? 'Lengkapi alamat email.' : 'Tempel email atau klik Buka formulir.');
                 return;
             }
-            stopEmailCheck();
-            if (!email) {
-                emailIndicator('idle', 'Tempel alamat email untuk memeriksa otomatis.');
-                return;
-            }
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-                emailIndicator('warn','Format alamat email belum lengkap.');
-                return;
-            }
-            if (typeof GM_setValue !== 'function' || typeof GM_addValueChangeListener !== 'function') {
-                emailIndicator('warn','Izin komunikasi antar-tab Tampermonkey belum aktif.');
-                return;
-            }
-            const id = Date.now().toString(36) + '-' + (++emailSequence);
-            const current = { id, email, timeout:null };
-            emailPending = current;
-            emailIndicator('checking','Memeriksa ' + email + ' menggunakan halaman Gopath di tab latar belakang…');
-            if (!ensureEmailWorker()) {
-                emailPending = null;
-                return;
-            }
-            try {
-                GM_setValue(EMAIL_REQ_KEY, { id, email, at:Date.now() });
-            } catch (e) {
-                emailPending = null;
-                emailIndicator('warn','Gagal mengirim email ke pemeriksa: ' + (e.message || e));
-                closeOwnedEmailWorker();
-                return;
-            }
-            current.timeout = setTimeout(() => {
-                if (emailPending !== current) return;
-                emailPending = null;
-                const reason = workerFresh()
-                    ? 'Halaman Gopath terbuka, tetapi belum ada konfirmasi status email dari situs.'
-                    : 'Halaman Gopath belum siap atau membuka tab latar belakang diblokir. Periksa tab Gopath.';
-                emailIndicator('warn', reason + ' Status tidak dianggap tersedia.');
-                closeOwnedEmailWorker();
-            }, 16000);
+            setEmailStatus('waiting', 'Membuka formulir...');
+            pendingOpen = setTimeout(() => {
+                if (emailField.isConnected && emailField.value.trim() === value) launchEmailForm();
+            }, 600);
         }
 
-        function emailEdited(immediate = false) {
-            observedEmailValue = emailField.value;
-            const email = emailField.value.trim().toLowerCase();
-            if (!email) {
-                if (emailPending) closeOwnedEmailWorker();
-                stopEmailCheck();
-                emailLastResolved = null;
-                emailIndicator('idle','Tempel email untuk memeriksa otomatis.');
-                return;
-            }
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-                if (emailPending) closeOwnedEmailWorker();
-                stopEmailCheck();
-                emailLastResolved = null;
-                emailIndicator('warn','Format email belum benar.');
-                return;
-            }
-            if (emailPending && emailPending.email === email) return;
-            if (emailLastResolved && emailLastResolved.email === email &&
-                Date.now() - emailLastResolved.at < 60000) {
-                clearTimeout(emailDebounce);
-                emailIndicator(emailLastResolved.state, 'Hasil pemeriksaan terakhir untuk email ini.');
-                return;
-            }
-            clearTimeout(emailDebounce);
-            // Paste langsung: 0 ms. Ketik manual: 100 ms agar request tidak
-            // berjalan berkali-kali di tengah pengetikan.
-            emailIndicator('checking','Memulai pemeriksaan email…');
-            if (immediate) runBackgroundEmailCheck();
-            else emailDebounce = setTimeout(runBackgroundEmailCheck, 100);
-        }
+        emailField.addEventListener('input', detectEmail);
+        emailField.addEventListener('change', detectEmail);
 
-        emailField.addEventListener('input', event => {
-            // Chrome biasanya mengirim insertFromPaste untuk satu aksi paste.
-            emailEdited(event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop');
-        });
-        emailField.addEventListener('change', () => emailEdited(true));
-        // Fallback browser yang tidak menyediakan inputType; default paste
-        // harus selesai dulu sebelum membaca value.
-        emailField.addEventListener('paste', () => setTimeout(() => emailEdited(true), 0));
-        emailField.addEventListener('blur', () => {
-            if (emailField.value.trim()) emailEdited(true);
-        });
-        setInterval(() => {
-            if (!emailField.isConnected || !emailMessage.isConnected) return;
-            if (emailField.value !== observedEmailValue) emailEdited(true);
-        }, 350);
+        const watchEmail = setInterval(() => {
+            if (emailField.isConnected) return detectEmail();
+            clearInterval(watchEmail);
+            clearTimeout(pendingOpen);
+            cancelPrevious?.();
+        }, 250);
 
-        GM_addValueChangeListener(EMAIL_RES_KEY, (_name, _old, result) => {
-            if (!emailPending || !result || typeof result !== 'object') return;
-            if (result.id !== emailPending.id || result.email !== emailPending.email ||
-                emailField.value.trim().toLowerCase() !== emailPending.email) return;
-            clearTimeout(emailPending.timeout);
-            const checkedEmail = emailPending.email;
-            emailPending = null;
-            emailLastResolved = (result.state === 'ok' || result.state === 'err')
-                ? {email:checkedEmail, at:Date.now(), state:result.state} : null;
-            if (result.state === 'ok') {
-                emailIndicator('ok','✓ EMAIL BELUM DIGUNAKAN — ' + (result.message || 'Dikonfirmasi oleh Gopath.'));
-            } else if (result.state === 'err') {
-                emailIndicator('err','✕ EMAIL SUDAH DIGUNAKAN — ' + (result.message || 'Dikonfirmasi oleh Gopath.'));
-            } else {
-                emailIndicator('warn','Status belum pasti — ' + (result.message || 'Tidak ada jawaban khusus email.'));
-            }
-            // Hasil diterima dan sudah muncul di bubble: tab Gopath ditutup.
-            closeOwnedEmailWorker();
-        });
-        emailIndicator('idle','Tempel email. Tab Gopath akan ditutup otomatis setelah hasil diperoleh.');
-        // =====================================================================
+        const openButton = document.createElement('button');
+        openButton.type = 'button';
+        openButton.className = 'email-open-btn';
+        openButton.textContent = 'Buka formulir';
+        openButton.addEventListener('click', launchEmailForm);
+        message.after(openButton);
 
         async function importChatNumber(number, automatic = false) {
             number = String(number || '').replace(/[\s.\-\u200B-\u200D\uFEFF]/g,'');
@@ -1648,1898 +1835,253 @@
             chip.textContent = text;
         }
 
-        function setSum(kind, state_, text) {
-            if (kind === 'uid') {
-                const box = $('#useridStatus');
-                box.dataset.state = state_;
-                const title = {idle:'BELUM DIPERIKSA',checking:'SEDANG MEMERIKSA…',ok:'USER ID BELUM TERDAFTAR',err:'USER ID SUDAH TERDAFTAR',warn:'HASIL BELUM PASTI'};
-                box.querySelector('.uid-title').textContent = title[state_] || title.idle;
-                box.querySelector('.uid-symbol').textContent = {idle:'○',checking:'⟳',ok:'✓',err:'×',warn:'!'}[state_] || '○';
-                box.querySelector('.uid-detail').textContent = state_ === 'ok' ? 'User ID tersedia untuk didaftarkan.' : state_ === 'err' ? 'User ID sudah digunakan. Silakan gunakan User ID lain.' : text;
+        function setSum(key, state_, text) {
+            const box = root.querySelector(`#${key === 'uid' ? 'userid' : 'rekening'}Status`);
+            if (!box) return;
+            box.dataset.state = state_;
+            const symbol = box.querySelector('.uid-symbol');
+            const title = box.querySelector('.uid-title');
+            const detail = box.querySelector('.uid-detail');
+            if (state_ === 'checking') {
+                symbol.textContent = '⟳';
+                title.textContent = 'MEMERIKSA...';
+                detail.textContent = text;
+            } else if (state_ === 'ok') {
+                symbol.textContent = '✓';
+                title.textContent = 'TERSEDIA / VALID';
+                detail.textContent = text;
+            } else if (state_ === 'err') {
+                symbol.textContent = '✕';
+                title.textContent = 'SUDAH TERDAFTAR / INVALID';
+                detail.textContent = text;
+            } else if (state_ === 'old') {
+                symbol.textContent = '⟳';
+                title.textContent = 'DATA LAMA DITEMUKAN';
+                detail.textContent = text;
+            } else if (state_ === 'warn') {
+                symbol.textContent = '!';
+                title.textContent = 'PERHATIAN';
+                detail.textContent = text;
+            } else {
+                symbol.textContent = '○';
+                title.textContent = 'BELUM DIPERIKSA';
+                detail.textContent = text;
             }
-            if (kind === 'rek') {
-                const box = $('#rekeningStatus');
-                box.dataset.state = state_;
-                const title = {idle:'BELUM DIPERIKSA',checking:'SEDANG MEMERIKSA…',ok:'NOMOR REKENING BELUM TERDAFTAR',err:'NOMOR REKENING SUDAH TERDAFTAR',warn:'HASIL BELUM PASTI',old:'DITEMUKAN DI DAFTAR LAMA'};
-                box.querySelector('.uid-title').textContent = title[state_] || title.idle;
-                box.querySelector('.uid-symbol').textContent = {idle:'○',checking:'⟳',ok:'✓',err:'×',warn:'!',old:'ⓘ'}[state_] || '○';
-                box.querySelector('.uid-detail').textContent = state_ === 'ok' ? 'Rekening tersedia untuk daftar di admin utama.'
-                    : state_ === 'err' ? 'Rekening sudah digunakan di admin utama. Periksa kembali datanya.'
-                    : state_ === 'old' ? text
-                    : text;
+            const sum = root.querySelector(`.sum[data-sum="${key}"]`);
+            if (sum) {
+                sum.dataset.state = state_;
+                sum.querySelector('.sum-text').textContent = title.textContent;
             }
-            const el = root.querySelector(`.sum[data-sum="${kind}"]`);
-            if (!el) return;
-            el.dataset.state = state_;
-            el.querySelector('.sum-ico').textContent =
-                state_ === 'ok' ? '✓' : state_ === 'err' ? '×' : (state_ === 'warn' || state_ === 'old') ? '!' :
-                state_ === 'checking' ? '⟳' : '○';
-            el.querySelector('.sum-text').textContent = text;
         }
-
-        function target() {
-            if (state.source === 'popup' && state.popup) return state.popup;
-            if (state.source === 'iframe') return iframe.contentWindow;
-            return null;
-        }
-
-        function sendToBridge(msg) {
-            return new Promise((resolve, reject) => {
-                const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-                msg.requestId = id;
-                const timer = setTimeout(() => {
-                    state.pending.delete(id);
-                    reject(new Error('Timeout dari bridge.'));
-                }, 30000);
-                state.pending.set(id, { resolve, reject, timer });
-                const tgt = target();
-                if (!tgt) {
-                    clearTimeout(timer);
-                    state.pending.delete(id);
-                    reject(new Error('Bridge belum tersambung.'));
-                    return;
-                }
-                try { tgt.postMessage(msg, ORIGIN); }
-                catch (e) {
-                    clearTimeout(timer);
-                    state.pending.delete(id);
-                    reject(e);
-                }
-            });
-        }
-
-        function loadIframe() {
-            if (iframe.src && state.source === 'iframe') return;
-            if (state.source === 'popup') return;
-            if (iframe.src && !state.ready) iframe.removeAttribute('src');
-            iframe.src = REG_URL + '?bridge=1';
-            clearTimeout(state.iframeReadyTimer);
-            state.iframeReadyTimer = setTimeout(() => {
-                if (!state.ready) {
-                    setStatus('err', 'Koneksi iframe belum siap atau diblokir. Klik Aktifkan.', true);
-                }
-            }, 5000);
-        }
-
-        function openPopup() {
-            if (state.popup && !state.popup.closed) {
-                try { state.popup.focus(); } catch {}
-                return;
-            }
-            const w = 480, h = 720;
-            const left = Math.max(20, innerWidth - w - 60);
-            const top = Math.max(20, innerHeight - h - 100);
-            const pop = window.open(
-                REG_URL + '?bridge=1&popup=1',
-                'admitoto-bridge',
-                `width=${w},height=${h},left=${left},top=${top},popup=yes`
-            );
-            if (!pop) {
-                toast('Popup diblokir. Izinkan popup untuk situs ini.', 'err', 6000);
-                return;
-            }
-            state.popup = pop;
-            state.source = null;
-            state.ready = false;
-            setStatus('init', 'Menghubungkan ke Admitoto lewat popup…');
-            clearTimeout(state.iframeReadyTimer);
-            state.iframeReadyTimer = setTimeout(() => {
-                if (!state.ready) setStatus('err', 'Popup tidak merespon. Coba tutup lalu buka lagi.', true);
-            }, 8000);
-        }
-
-        activateBtn.addEventListener('click', openPopup);
-
-        window.addEventListener('message', event => {
-            if (event.origin !== ORIGIN) return;
-            const d = event.data || {};
-            if (!d.type) return;
-
-            const fromIframe = event.source === iframe.contentWindow;
-            const fromPopup = state.popup && event.source === state.popup;
-            if (!fromIframe && !fromPopup) return;
-            if (state.source === 'popup' && !fromPopup) return;
-
-            if (d.type === 'bridge-ready') {
-                if (fromIframe) { state.source = 'iframe'; state.ready = true; }
-                else if (fromPopup) { state.source = 'popup'; state.ready = true; }
-                else if (!state.ready) return;
-                else return;
-
-                setStatus('ok', 'Terhubung ke Admitoto' + (state.source === 'popup' ? ' (popup)' : ''));
-                clearTimeout(state.iframeReadyTimer);
-                return;
-            }
-
-            if (d.type === 'login-required') {
-                state.ready = false;
-                setStatus('warn', 'Sesi login Admitoto berakhir. Klik Aktifkan.', true);
-                toast('Login dulu di popup Admitoto.', 'warn', 6000);
-                return;
-            }
-
-            if (d.type === 'check-result') {
-                const p = state.pending.get(d.requestId);
-                if (!p) return;
-                clearTimeout(p.timer);
-                state.pending.delete(d.requestId);
-                p.resolve({ state: d.state, message: d.message });
-                return;
-            }
-
-            if (d.type === 'register-result') {
-                const p = state.pending.get(d.requestId);
-                if (!p) return;
-                if (p) { clearTimeout(p.timer); state.pending.delete(d.requestId); p.resolve({ ok: d.ok, message: d.message }); }
-                state.sending = false;
-                for (const el of form.elements) el.disabled = false;
-                sendBtn.disabled = false;
-                sendBtn.querySelector('.btn-label').textContent = 'Daftar';
-                if (d.ok === true) {
-                    toast(d.message || 'Pendaftaran berhasil!', 'ok', 7000);
-                    resetForm();
-                } else if (d.ok === false) {
-                    toast(d.message || 'Pendaftaran ditolak.', 'err', 8000);
-                } else {
-                    toast(d.message || 'Hasil tidak dapat dipastikan.', 'warn', 8000);
-                }
-                return;
-            }
-        });
 
         async function runCheck(kind) {
-            const version = ++versions[kind];
-            const inputName = kind === 'uid' ? 'userid' : 'rekening';
-            const value = String(form.elements[inputName].value || '').trim();
-            const chipKey = inputName;
-
+            const input = kind === 'uid' ? form.elements.userid : form.elements.rekening;
+            const value = input.value.trim().replace(/[\s.\-\u200B-\u200D\uFEFF]/g, '');
             if (!value) {
-                setChip(chipKey, '', '');
-                setSum(kind, 'idle', kind === 'uid' ? 'User ID belum diperiksa' : 'Rekening belum diperiksa');
+                setSum(kind, 'idle', 'Ketik untuk memeriksa.');
                 return;
             }
             if (kind === 'uid' && !/^[A-Za-z0-9._-]{3,20}$/.test(value)) {
-                setChip(chipKey, 'warn', 'format');
-                setSum(kind, 'warn', 'Format User ID tidak valid');
+                setSum(kind, 'warn', 'Format User ID tidak valid (3-20 karakter).');
                 return;
             }
             if (kind === 'rek' && !/^[0-9]{5,25}$/.test(value)) {
-                setChip(chipKey, 'warn', 'format');
-                setSum(kind, 'warn', 'Nomor rekening harus 5–25 digit');
+                setSum(kind, 'warn', 'Format rekening tidak valid (5-25 angka).');
                 return;
             }
 
-            setChip(chipKey, 'checking', '⟳');
-            state.lastCheck[kind] = null;
-            setSum(kind, 'checking', kind === 'uid' ? 'Memeriksa User ID…' : 'Memeriksa Rekening…');
-
+            const v = ++versions[kind];
+            setSum(kind, 'checking', 'Mencari data...');
             try {
-                const res = await directCheck(kind, value);
-                if (version !== versions[kind]) return;
-                const st = res.state === 'free' ? 'ok' : res.state === 'taken' ? 'err' : 'warn';
-                const txt = res.state === 'free' ? '✓ bebas' : res.state === 'taken' ? '× terpakai' : '! cek';
-                setChip(chipKey, st, txt);
-                setSum(kind, st, res.message);
-                state.lastCheck[kind] = { ...res, value };
-                if (!state.ready) setStatus('ok', 'Pencarian langsung aktif • tanpa membuka link');
-            } catch (err) {
-                if (version !== versions[kind]) return;
-                setChip(chipKey, 'warn', '!');
-                setSum(kind, 'warn', err.message || 'Gagal memeriksa');
-                if (/Sesi admin/.test(err.message)) setStatus('warn', err.message, true);
+                const result = await directCheck(kind, value);
+                if (versions[kind] !== v) return;
+
+                const isTaken = result.state === 'taken';
+                const isFree = result.state === 'free';
+                const isOld = result.state === 'old';
+                const isUnknown = result.state === 'unknown';
+
+                state.lastCheck[kind] = { ...result, value };
+
+                if (isTaken) {
+                    setSum(kind, 'err', result.message);
+                } else if (isFree) {
+                    setSum(kind, 'ok', result.message);
+                } else if (isOld) {
+                    setSum(kind, 'old', result.message);
+                } else {
+                    setSum(kind, 'warn', result.message);
+                }
+            } catch (error) {
+                if (versions[kind] !== v) return;
+                setSum(kind, 'warn', error.message);
             }
         }
 
         function scheduleCheck(kind) {
-            versions[kind]++;
-            state.lastCheck[kind] = null;
-            setChip(kind === 'uid' ? 'userid' : 'rekening', '', '');
-            setSum(kind, 'idle', 'Menunggu pemeriksaan…');
+            const input = kind === 'uid' ? form.elements.userid : form.elements.rekening;
+            const value = input.value.trim().replace(/[\s.\-\u200B-\u200D\uFEFF]/g, '');
+            if (state.checks[kind].value === value) return;
+            state.checks[kind].value = value;
             clearTimeout(state.checks[kind].timer);
-            state.checks[kind].timer = setTimeout(() => {
-                const inputName = kind === 'uid' ? 'userid' : 'rekening';
-                const value = String(form.elements[inputName].value || '').trim();
-                state.checks[kind].value = value;
-                runCheck(kind);
-            }, 700);
+            state.checks[kind].timer = setTimeout(() => runCheck(kind), 600);
         }
 
         form.elements.userid.addEventListener('input', () => scheduleCheck('uid'));
-        form.elements.rekening.addEventListener('input', () => {
-            form.elements.rekening.value = form.elements.rekening.value.replace(/[\s.\-\u200B-\u200D\uFEFF]/g,'');
-            scheduleCheck('rek');
-        });
-        form.elements.userid.addEventListener('blur', () => scheduleCheck('uid'));
-        form.elements.rekening.addEventListener('blur', () => scheduleCheck('rek'));
+        form.elements.rekening.addEventListener('input', () => scheduleCheck('rek'));
 
-        function showRegistrationResult(data) {
-            $('#registrationText').value = registrationCopyText(data);
-            $('#registrationResult').hidden = false;
-            $('#copyFeedback').textContent = 'Pesan siap disalin.';
-            requestAnimationFrame(() => {
-                if (!panel.hidden) $('#registrationResult').scrollIntoView({block:'nearest'});
-            });
-        }
-        $('#copyResult').addEventListener('click', async () => {
-            const output = $('#registrationText');
-            const text = output.value;
-            if (!text) return;
-            try {
-                if (!navigator.clipboard?.writeText) throw new Error('Clipboard API tidak tersedia');
-                await navigator.clipboard.writeText(text);
-                $('#copyFeedback').textContent = 'Hasil berhasil disalin.';
-            } catch {
-                output.focus();
-                output.select();
-                let copied = false;
-                try { copied = document.execCommand('copy'); } catch {}
-                $('#copyFeedback').textContent = copied ? 'Hasil berhasil disalin.' : 'Teks dipilih. Tekan Ctrl+C / Cmd+C untuk menyalin.';
-            }
-        });
-        $('#dismissResult').addEventListener('click', () => {
-            $('#registrationText').value = '';
-            $('#registrationResult').hidden = true;
-            $('#copyFeedback').textContent = '';
+        $('#recheck').addEventListener('click', () => {
+            if (state.sending) return;
+            runCheck('uid');
+            runCheck('rek');
+            toast('Memeriksa ulang data...', 'info');
         });
 
-        root.getElementById('eye').addEventListener('click', e => {
-            const inp = form.elements.password;
-            const show = inp.type === 'password';
-            inp.type = show ? 'text' : 'password';
-            e.currentTarget.setAttribute('aria-pressed', String(show));
-            e.currentTarget.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
-        });
-
-        const REQUIRED = [
-            ['userid', 'User ID', /^[A-Za-z0-9._-]{3,20}$/],
-            ['password', 'Password (10 karakter A-Z, a-z, atau 0-9)', /^[A-Za-z0-9]{10}$/],
-            ['email', 'Email', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/],
-            ['telepon', 'Telepon', /^[0-9+\-\s()]{6,20}$/],
-            ['bank', 'Nama Bank', v => !!v],
-            ['rekening', 'Nomor Rekening', /^[0-9]{5,25}$/],
-            ['namarekening', 'Nama Rekening', v => v.length >= 2]
-        ];
-
-        function validate() {
-            for (const [name, label, rule] of REQUIRED) {
-                const v = name === 'password' ? form.elements[name].value : String(form.elements[name].value || '').trim();
-                if (!v) { toast('Lengkapi ' + label + '.', 'warn'); form.elements[name].focus(); return false; }
-                const ok = typeof rule === 'function' ? rule(v) : rule.test(v);
-                if (!ok) { toast('Format ' + label + ' belum benar.', 'warn'); form.elements[name].focus(); return false; }
-            }
-            return true;
-        }
-
-        function resetForm() {
-            for (const kind of ['uid','rek']) { ++versions[kind]; clearTimeout(state.checks[kind].timer); }
+        $('#clearForm').addEventListener('click', () => {
+            if (state.sending) return;
             form.reset();
-            for (const n of ['userid','password','email','telepon','rekening','namarekening']) {
-                try { form.elements[n].value = ''; } catch {}
-            }
             applyAccountDefaults();
-            form.elements.password.type = 'password';
-            root.getElementById('eye').setAttribute('aria-label', 'Tampilkan password');
-            root.getElementById('eye').setAttribute('aria-pressed', 'false');
-            setChip('userid', '', '');
-            setChip('rekening', '', '');
-            setSum('uid', 'idle', 'User ID belum diperiksa');
-            setSum('rek', 'idle', 'Rekening belum diperiksa');
-            state.checks.uid.value = '';
-            state.checks.rek.value = '';
+            setSum('uid', 'idle', 'Ketik User ID untuk memeriksa ketersediaannya.');
+            setSum('rek', 'idle', 'Ketik nomor rekening untuk memeriksa ketersediaannya.');
+            setEmailStatus('idle', 'Tempel email atau klik Buka formulir.');
+            $('#chatImportMessage').textContent = 'Buka bubble untuk mencari rekening dari chat aktif.';
+            $('#registrationResult').hidden = true;
             state.lastCheck = { uid: null, rek: null };
-            form.elements.userid.focus();
+            state.checks = { uid: { timer: null, value: '' }, rek: { timer: null, value: '' } };
+            toast('Formulir dibersihkan.', 'ok');
+        });
+
+        $('#copyResult').addEventListener('click', () => {
+            const text = $('#registrationText').value;
+            navigator.clipboard.writeText(text).then(() => {
+                $('#copyFeedback').textContent = 'Tersalin!';
+                setTimeout(() => { $('#copyFeedback').textContent = 'Pesan siap disalin.'; }, 2000);
+            });
+        });
+
+        $('#dismissResult').addEventListener('click', () => {
+            $('#registrationResult').hidden = true;
+        });
+
+        const launcher = $('.launcher');
+        const minBtn = $('#min');
+        let gesture = null;
+        let position = null;
+        let dragged = false;
+
+        function placeAt(element, x, y) {
+            const maxX = document.documentElement.clientWidth - element.offsetWidth;
+            const maxY = document.documentElement.clientHeight - element.offsetHeight;
+            const left = Math.max(0, Math.min(x, maxX));
+            const top = Math.max(0, Math.min(y, maxY));
+            Object.assign(element.style, {
+                position: 'fixed', left: left + 'px', top: top + 'px'
+            });
+            return { left, top };
         }
 
-        form.addEventListener('submit', async e => {
+        function placeLauncher(x, y) {
+            position = placeAt(launcher, x, y);
+        }
+
+        launcher.addEventListener('pointerdown', e => {
+            if (!e.isPrimary || e.button !== 0 || gesture) return;
+            const rect = launcher.getBoundingClientRect();
+            dragged = false;
+            gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, rect };
+            launcher.setPointerCapture(e.pointerId);
+        });
+
+        launcher.addEventListener('pointermove', e => {
+            if (gesture?.id !== e.pointerId) return;
+            const dx = e.clientX - gesture.x;
+            const dy = e.clientY - gesture.y;
+            if (!dragged && Math.hypot(dx, dy) < 6) return;
+            dragged = true;
+            placeLauncher(gesture.rect.left + dx, gesture.rect.top + dy);
+        });
+
+        function finishGesture(e) {
+            if (gesture?.id === e.pointerId) gesture = null;
+        }
+        launcher.addEventListener('pointerup', finishGesture);
+        launcher.addEventListener('pointercancel', finishGesture);
+        launcher.addEventListener('lostpointercapture', finishGesture);
+
+        function fitWidget() {
+            if (!position) return;
+            if (panel.hidden) placeLauncher(position.left, position.top);
+            else placeAt(panel, position.left, position.top);
+        }
+        window.addEventListener('resize', fitWidget);
+
+        launcher.addEventListener('click', e => {
+            if (dragged && e.detail > 0) return;
+            panel.hidden = false;
+            launcher.hidden = true;
+            fitWidget();
+        });
+
+        minBtn.addEventListener('click', () => {
+            panel.hidden = true;
+            launcher.hidden = false;
+            fitWidget();
+        });
+
+        form.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (state.sending) return;
-            if (importBusy) { toast('Pemeriksaan rekening masih berjalan. Tunggu hasilnya dahulu.', 'warn'); return; }
-            if (!validate()) return;
 
-            if (state.lastCheck.uid && state.lastCheck.uid.state === 'taken') {
-                toast('User ID sudah terpakai. Gunakan User ID lain.', 'err'); return;
+            const data = {
+                userid: form.elements.userid.value.trim(),
+                password: form.elements.password.value,
+                email: form.elements.email.value.trim(),
+                telepon: form.elements.telepon.value.trim(),
+                referral: form.elements.referral.value.trim(),
+                bank: form.elements.bank.value,
+                rekening: form.elements.rekening.value.trim(),
+                namarekening: form.elements.namarekening.value.trim()
+            };
+
+            if (!data.userid || !data.password || !data.email || !data.telepon || !data.bank || !data.rekening || !data.namarekening) {
+                toast('Lengkapi semua data wajib sebelum mendaftar.', 'warn');
+                return;
             }
-            if (state.lastCheck.rek && state.lastCheck.rek.state === 'taken' && state.lastCheck.rek.source === 'utama') {
-                toast('Nomor rekening sudah terpakai di admin utama. Periksa kembali datanya.', 'err'); return;
-            }
 
-            const data = {};
-            for (const el of form.elements) if (el.name) data[el.name] = el.name === 'password' ? el.value : String(el.value || '').trim();
-
-            if (state.pendingRegistration) { toast('Pendaftaran sebelumnya belum terkonfirmasi. Klik Cek User ID terlebih dahulu.', 'warn', 7000); return; }
             state.sending = true;
-            for (const el of form.elements) el.disabled = true;
             sendBtn.disabled = true;
-            sendBtn.querySelector('.btn-label').textContent = 'Mengirim…';
+            sendBtn.querySelector('.btn-label').textContent = 'Memproses...';
+            setStatus('init', 'Mengirim pendaftaran...', false);
 
             try {
-                const result = await registerDirect(data, message => {
-                    setStatus('init',message);
-                    sendBtn.querySelector('.btn-label').textContent = message.startsWith('Mengirim') ? 'Mengirim…' : 'Memeriksa User ID…';
-                });
-                state.pendingRegistration = result.ok === null ? {data:{...data},date:result.date,adminResult:result.adminResult} : null;
-                $('#checkRegistrationLog').hidden = !state.pendingRegistration;
-                state.uncertainUser = result.ok === null ? data.userid : null;
-                toast(result.message, result.ok === true ? 'ok' : result.ok === false ? 'err' : 'warn', 10000);
-                setStatus(result.ok === true ? 'ok' : 'warn', result.message);
-                if (result.ok === true) {
-                    resetForm();
-                    showRegistrationResult(data);
+                const result = await registerDirect(data, (msg) => setStatus('init', msg));
+                if (result.ok) {
+                    setStatus('ok', result.message);
+                    toast(result.message, 'ok');
+                    $('#registrationText').value = registrationCopyText(data);
+                    $('#registrationResult').hidden = false;
+                    // Auto copy
+                    navigator.clipboard.writeText($('#registrationText').value).then(() => {
+                        $('#copyFeedback').textContent = 'Tersalin otomatis!';
+                    });
+                } else if (result.ok === false) {
+                    setStatus('err', result.message);
+                    toast(result.message, 'err');
+                } else {
+                    setStatus('warn', result.message);
+                    toast(result.message, 'warn');
                 }
-            } catch (err) {
-                toast(err.message || 'Pendaftaran belum dikirim.', 'err', 8000);
-                setStatus('warn', err.message || 'Pendaftaran belum dikirim.');
+            } catch (error) {
+                setStatus('err', error.message);
+                toast(error.message, 'err');
             } finally {
                 state.sending = false;
-                for (const el of form.elements) el.disabled = false;
                 sendBtn.disabled = false;
                 sendBtn.querySelector('.btn-label').textContent = 'Daftar';
             }
         });
 
-        $('#checkRegistrationLog').addEventListener('click', async () => {
-            if (state.sending || !state.pendingRegistration) return;
-            const pending = state.pendingRegistration;
-            state.sending = true;
-            for (const el of form.elements) el.disabled = true;
-            try {
-                const result = await verifyRegistrationLog(pending.data,pending.date,message => setStatus('init',message),pending.adminResult);
-                setStatus(result.ok === true ? 'ok' : 'warn',result.message);
-                toast(result.message,result.ok === true ? 'ok' : 'warn',10000);
-                if (result.ok === true) {
-                    state.pendingRegistration = null;
-                    state.uncertainUser = null;
-                    $('#checkRegistrationLog').hidden = true;
-                    resetForm();
-                    showRegistrationResult(pending.data);
-                }
-            } finally {
-                state.sending = false;
-                for (const el of form.elements) el.disabled = false;
-            }
-        });
-
-        $('#clearForm').addEventListener('click', () => {
-            if (state.sending) { toast('Tunggu proses pendaftaran selesai.', 'warn'); return; }
-            if (state.pendingRegistration) {
-                toast('Klik "Cek User ID" untuk menyelesaikan verifikasi sebelum menghapus.', 'warn', 6000);
-                return;
-            }
-            ++importEpoch;
-            lastImportKey = '';
-            lastAutoFilled = '';
-            resetForm();
-            $('#registrationText').value = '';
-            $('#registrationResult').hidden = true;
-            $('#copyFeedback').textContent = '';
-            $('#chatImportMessage').textContent = 'Form dikosongkan. Blok nomor rekening di chat untuk mencari data dari admin lama.';
-            toast('Form berhasil dikosongkan.', 'ok');
-        });
-
-        root.getElementById('recheck').addEventListener('click', () => {
-            state.checks.uid.value = '__force__';
-            state.checks.rek.value = '__force__';
-            runCheck('uid');
-            runCheck('rek');
-        });
-
-        let suppressClick = false;
-        root.getElementById('min').onclick = () => {
-            panel.hidden = true;
-            $('.launcher').hidden = false;
-            try { localStorage.setItem('admitoto_mini', '1'); } catch {}
-            $('.launcher').setAttribute('aria-expanded', 'false');
-            clampHost();
-            $('.launcher').focus();
-        };
-
-        const launcher = $('.launcher');
-        launcher.onclick = () => {
-            if (suppressClick) { suppressClick = false; return; }
-            panel.hidden = false;
-            launcher.hidden = true;
-            launcher.setAttribute('aria-expanded', 'true');
-            try { localStorage.setItem('admitoto_mini', '0'); } catch {}
-            clampHost();
-            root.getElementById('min').focus();
-            importFromActiveChat(true);
-        };
-
-        try {
-            if (localStorage.getItem('admitoto_mini') === '0') {
-                panel.hidden = false;
-                launcher.hidden = true;
-            }
-        } catch {}
-
-        function clampHost() {
-            const r = host.getBoundingClientRect();
-            host.style.right = 'auto'; host.style.bottom = 'auto';
-            host.style.left = Math.max(8, Math.min(r.left, innerWidth - r.width - 8)) + 'px';
-            host.style.top = Math.max(8, Math.min(r.top, innerHeight - r.height - 8)) + 'px';
-        }
-        window.addEventListener('resize', clampHost);
-        new ResizeObserver(clampHost).observe(panel);
-        if (!panel.hidden) { launcher.setAttribute('aria-expanded', 'true'); }
-
-        let bubbleDrag = null;
-        launcher.addEventListener('pointerdown', e => {
-            const r = host.getBoundingClientRect();
-            bubbleDrag = { x: e.clientX - r.left, y: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false };
-            suppressClick = false;
-            launcher.setPointerCapture(e.pointerId);
-        });
-        launcher.addEventListener('pointermove', e => {
-            if (!bubbleDrag) return;
-            if (Math.hypot(e.clientX - bubbleDrag.sx, e.clientY - bubbleDrag.sy) > 5) bubbleDrag.moved = true;
-            if (bubbleDrag.moved) {
-                host.style.right = 'auto'; host.style.bottom = 'auto';
-                host.style.left = Math.max(8, Math.min(e.clientX - bubbleDrag.x, innerWidth - 80)) + 'px';
-                host.style.top = Math.max(8, Math.min(e.clientY - bubbleDrag.y, innerHeight - 80)) + 'px';
-            }
-        });
-        const endBubbleDrag = () => {
-            if (bubbleDrag) suppressClick = bubbleDrag.moved;
-            bubbleDrag = null;
-        };
-        launcher.addEventListener('pointerup', endBubbleDrag);
-        launcher.addEventListener('pointercancel', endBubbleDrag);
-
-        let drag = null;
-        root.getElementById('hdr').addEventListener('pointerdown', e => {
-            if (e.target.closest('button')) return;
-            const r = host.getBoundingClientRect();
-            drag = { x: e.clientX - r.left, y: e.clientY - r.top };
-            e.currentTarget.setPointerCapture(e.pointerId);
-        });
-        root.getElementById('hdr').addEventListener('pointermove', e => {
-            if (!drag) return;
-            host.style.right = 'auto'; host.style.bottom = 'auto';
-            host.style.left = Math.max(8, Math.min(e.clientX - drag.x, innerWidth - host.getBoundingClientRect().width - 8)) + 'px';
-            host.style.top = Math.max(8, Math.min(e.clientY - drag.y, innerHeight - host.getBoundingClientRect().height - 8)) + 'px';
-        });
-        root.getElementById('hdr').addEventListener('pointerup', () => { drag = null; });
-        root.getElementById('hdr').addEventListener('pointercancel', () => { drag = null; });
-
-        window.addEventListener('pagehide', () => {
-            try { state.popup?.close(); } catch {}
-        });
-
-        setInterval(() => {
-            if (state.source === 'popup' && state.popup && state.popup.closed) {
-                state.popup = null;
-                state.source = null;
-                state.ready = false;
-                setStatus('warn', 'Popup ditutup. Klik Aktifkan untuk menyambung lagi.', true);
-            }
-        }, 1500);
+        // Export to window for debugging if needed
+        unsafeWindow.state = state;
     }
-
-    /* =====================================================================
-       ██ BRIDGE DI HALAMAN ADMITOTO
-       ===================================================================== */
-    function installBridge() {
-        if (window.__admitotoBridge) return;
-        window.__admitotoBridge = true;
-
-        const inIframe = window.parent !== window;
-        const inPopup = !!(window.opener && window.opener !== window);
-        if (!inIframe && !inPopup) return;
-
-        const visible = el => {
-            if (!el || el.disabled || el.type === 'hidden') return false;
-            const view = el.ownerDocument.defaultView;
-            for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-                const st = view && view.getComputedStyle(n);
-                if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
-            }
-            return true;
-        };
-
-        const labelTexts = el => {
-            const out = [];
-            for (const l of (el.labels || [])) out.push(norm(l.textContent));
-            const td = el.closest('td,th');
-            if (td) {
-                let prev = td.previousElementSibling;
-                while (prev && !prev.querySelector('input,select,textarea')) {
-                    const t = norm(prev.textContent);
-                    if (t) { out.push(t); break; }
-                    prev = prev.previousElementSibling;
-                }
-            }
-            if (el.parentElement) {
-                const copy = el.parentElement.cloneNode(true);
-                copy.querySelectorAll('input,select,textarea,button').forEach(n => n.remove());
-                const t = norm(copy.textContent);
-                if (t) out.push(t);
-            }
-            return out.map(t => t.replace(/[:*]+$/g, '').trim()).filter(Boolean);
-        };
-
-        const setValue = (el, value) => {
-            try { el.focus({ preventScroll: true }); } catch {}
-            el.value = value;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            el.dispatchEvent(new Event('keyup', { bubbles: true }));
-            try { el.blur(); } catch {}
-        };
-
-        const FIELD_SELECTORS = {
-            userid: ['input[name="userid"]','input[name="user_id"]','input[name="username"]','input[name="user"]'],
-            password: ['input[name="password"]','input[name="pass"]','input[name="sandi"]','input[type="password"]'],
-            email: ['input[name="email"]','input[name="email_address"]','input[name="emailaddress"]','input[type="email"]'],
-            telepon: ['input[name="telepon"]','input[name="telp"]','input[name="telephone"]','input[name="phone"]',
-                     'input[name="nohp"]','input[name="no_hp"]','input[name="nomorhp"]','input[name="handphone"]',
-                     'input[name="notelp"]','input[name="hp"]','input[name="whatsapp"]','input[name="wa"]'],
-            referral: ['input[name="referral"]','input[name="referal"]','input[name="ref"]',
-                      'input[name="kode_referral"]','input[name="kodereferral"]','input[name="kode"]'],
-            rekening: ['input[name="rekening"]','input[name="norek"]','input[name="no_rek"]',
-                      'input[name="nomorrekening"]','input[name="nomor_rekening"]',
-                      'input[name="accountnumber"]','input[name="account_number"]'],
-            namarekening: ['input[name="namarekening"]','input[name="nama_rekening"]','input[name="atasnama"]',
-                          'input[name="atas_nama"]','input[name="namapemilik"]','input[name="nama_pemilik"]',
-                          'input[name="pemilik"]','input[name="accountname"]','input[name="account_name"]']
-        };
-        const BANK_SELECTORS = ['select[name="bank"]','select[name="namabank"]','select[name="nama_bank"]',
-                               'select[name="bankname"]','select[name="bank_name"]','select[name="kodebank"]','select[name="kode_bank"]'];
-        const LABELS = {
-            userid: /^(user\s*id|userid|username|user\s*name|id\s*user)$/i,
-            password: /^(password|pass|kata\s*sandi|sandi)$/i,
-            email: /^(email|e-mail|alamat\s*email)$/i,
-            telepon: /^(telepon|telp|telephone|phone|no\.?\s*(hp|telp|telepon|handphone)|nomor\s*(hp|telepon)|handphone|hp|whatsapp|wa)$/i,
-            referral: /^(referral|referal|kode\s*referal|kode\s*referral|ref)$/i,
-            rekening: /^(nomor\s*rekening|no\.?\s*rekening|rekening|norek|account\s*(number|no\.?))$/i,
-            namarekening: /^(nama\s*rekening|atas\s*nama|nama\s*pemilik(\s*rekening)?|pemilik\s*rekening|account\s*name)$/i
-        };
-
-        function findField(key) {
-            for (const sel of (FIELD_SELECTORS[key] || [])) {
-                let list;
-                try { list = [...document.querySelectorAll(sel)].filter(visible); } catch { continue; }
-                if (list.length === 1) return list[0];
-            }
-            const allInputs = [...document.querySelectorAll(
-                'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="file"])'
-            )].filter(visible);
-            const re = LABELS[key];
-            if (re) {
-                const byLabel = allInputs.filter(el => labelTexts(el).some(t => re.test(t)));
-                if (byLabel.length === 1) return byLabel[0];
-            }
-            const nameRe = {
-                userid: /user_?id|user_?name/i,
-                password: /pass/i,
-                email: /e-?mail/i,
-                telepon: /phone|telp|telepon|handphone|\bhp\b|whatsapp|\bwa\b/i,
-                referral: /referal|referral|kode_?ref/i,
-                rekening: /^(rekening|norek|no_?rek|nomor_?rekening|account_?(number|no))$/i,
-                namarekening: /nama_?rek|atas_?nama|account_?name|pemilik/i
-            }[key];
-            if (nameRe) {
-                const byName = allInputs.filter(el => nameRe.test(norm(el.name || el.id || '')));
-                if (byName.length === 1) return byName[0];
-            }
-            return null;
-        }
-
-        function setBank(el, name) {
-            if (el.tagName !== 'SELECT') {
-                if (el.tagName === 'INPUT') { setValue(el, name); return true; }
-                return false;
-            }
-            const want = norm(name).toUpperCase();
-            const flat = s => s.replace(/[^A-Z]/g, '');
-            let best = -1, bestScore = 0;
-            [...el.options].forEach((o, i) => {
-                const t = norm(o.textContent).toUpperCase();
-                const v = norm(o.value).toUpperCase();
-                if (o.disabled || !o.value || (!t && !v)) return;
-                let s = 0;
-                if (t === want || v === want) s = 5;
-                else if (flat(t) === flat(want)) s = 4;
-                else {
-                    const aliases = {'CIMB':['CIMB NIAGA'], 'BANK JAGO':['JAGO'], 'LINK AJA':['LINKAJA']};
-                    const candidates = [want, ...(aliases[want] || [])].map(flat);
-                    if (candidates.includes(flat(t.replace(/^BANK\s+/, ''))) || candidates.includes(flat(t))) s = 3;
-                }
-                if (s > bestScore) { bestScore = s; best = i; }
-            });
-            if (best < 0) return false;
-            el.selectedIndex = best;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            return true;
-        }
-
-        function findSearchInput(doc, kind) {
-            const all = [...doc.querySelectorAll('input')].filter(el => {
-                if (el.type === 'hidden' || el.type === 'password' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'submit' || el.type === 'button' || el.type === 'file') return false;
-                if (el.disabled) return false;
-                return true;
-            });
-            const patterns = kind === 'uid'
-                ? [/user\s*id/i, /userid/i, /user\s*name/i, /username/i, /id\s*user/i]
-                : [/nomor\s*rekening/i, /no\.?\s*rekening/i, /rekening/i, /norek/i, /account\s*number/i, /accountno/i];
-            const namePatterns = kind === 'uid'
-                ? /user_?id|user_?name|username/i
-                : /rekening|no_?rek|norek|account_?no/i;
-            for (const el of all) {
-                if (namePatterns.test(el.name || '') || namePatterns.test(el.id || '')) return el;
-            }
-            for (const el of all) {
-                const txt = [el.placeholder || '', el.getAttribute('aria-label') || '', el.title || ''].join(' | ');
-                if (patterns.some(p => p.test(txt))) return el;
-            }
-            for (const el of all) {
-                const txt = labelTexts(el).join(' | ');
-                if (patterns.some(p => p.test(txt))) return el;
-            }
-            return null;
-        }
-
-        function findSearchButton(form) {
-            const buttons = [...form.querySelectorAll('button:not([type="reset"]), input[type="submit"], input[type="button"]')].filter(visible);
-            const direct = buttons.find(b => /cari|search|filter|tampilkan|submit|go|kirim/i.test(norm(b.textContent || b.value || '')));
-            if (direct) return direct;
-            const submit = buttons.find(b => b.type === 'submit');
-            return submit || buttons[0] || null;
-        }
-
-        function readResult(doc, kind, value) {
-            const want = String(value).trim().toLowerCase();
-            const tables = [...doc.querySelectorAll('table')];
-            for (const table of tables) {
-                const rows = [...table.rows];
-                if (rows.length === 0) continue;
-                let headerRow = null, headerIdx = -1;
-                for (let i = 0; i < Math.min(rows.length, 3); i++) {
-                    const cells = [...rows[i].cells];
-                    if (!cells.length) continue;
-                    const isHeader = cells.every(c => !c.querySelector('input,select,textarea')) &&
-                                    cells.some(c => /user\s*id|userid|username|rekening|norek|bank|tools|^no\.?$/i.test(norm(c.textContent)));
-                    if (isHeader) { headerRow = rows[i]; headerIdx = i; break; }
-                }
-                if (!headerRow) continue;
-                const headers = [...headerRow.cells].map(c => norm(c.textContent).toLowerCase());
-                const uidIdx = headers.findIndex(h => /user\s*id|userid|username/.test(h));
-                const rekIdx = headers.findIndex(h => /^(nomor\s*rekening|no\.?\s*rekening|rekening|norek|account\s*(number|no\.?))$/.test(h));
-                if ((kind === 'uid' ? uidIdx : rekIdx) < 0) continue;
-                const dataRows = rows.slice(headerIdx + 1).filter(r => {
-                    const t = norm(r.textContent);
-                    if (!t) return false;
-                    if (/^sub\s*total/i.test(t)) return false;
-                    return true;
-                });
-                if (dataRows.length === 0) {
-                    return { state: 'free', message: (kind === 'uid' ? 'USER ID' : 'NOMOR REKENING') + ' BELUM TERDAFTAR' };
-                }
-                const joined = dataRows.map(r => norm(r.textContent)).join(' ');
-                if (/no (data|records?|matching)|tidak ada data|data (tidak ditemukan|kosong)|no results?/i.test(joined)) {
-                    return { state: 'free', message: (kind === 'uid' ? 'USER ID' : 'NOMOR REKENING') + ' BELUM TERDAFTAR' };
-                }
-                if (kind === 'uid' && uidIdx >= 0) {
-                    for (const r of dataRows) {
-                        const cell = r.cells[uidIdx];
-                        if (!cell) continue;
-                        const txt = norm(cell.textContent).toLowerCase();
-                        if (txt === want || txt.split(/\s+/)[0] === want) {
-                            return { state: 'taken', message: 'USER ID TERDAFTAR' };
-                        }
-                    }
-                    return { state: 'unknown', message: 'Tidak ada kecocokan pada halaman ini. Periksa filter atau halaman berikutnya.' };
-                }
-                if (kind === 'rek') {
-                    if (rekIdx >= 0) {
-                        for (const r of dataRows) {
-                            const cell = r.cells[rekIdx];
-                            if (!cell) continue;
-                            const txt = norm(cell.textContent).toLowerCase();
-                            if (txt === want) return { state: 'taken', message: 'NOMOR REKENING TERDAFTAR' };
-                        }
-                        return { state: 'unknown', message: 'Rekening tidak cocok pada halaman ini. Periksa filter atau halaman berikutnya.' };
-                    }
-                    return { state: 'taken', message: 'NOMOR REKENING TERDAFTAR (ada pemain dengan filter ini)' };
-                }
-            }
-            const body = (doc.body?.textContent || '').toLowerCase();
-            if (/no (data|records?|matching)|tidak ada data|data (tidak ditemukan|kosong)|no results?/i.test(body)) {
-                return { state: 'free', message: (kind === 'uid' ? 'USER ID' : 'NOMOR REKENING') + ' BELUM TERDAFTAR' };
-            }
-            return null;
-        }
-
-        function performCheck(kind, value) {
-            return new Promise(resolve => {
-                const frame = document.createElement('iframe');
-                frame.style.cssText = 'position:fixed;left:-10000px;width:1280px;height:900px';
-                let submitted = false, done = false;
-                const finish = result => {
-                    if (done) return; done = true;
-                    clearTimeout(timer); frame.remove(); resolve(result);
-                };
-                const timer = setTimeout(() => finish({state:'unknown', message:'Belum ada hasil pencarian yang dapat dipastikan. Cek langsung di admin.'}), 20000);
-                frame.onload = () => {
-                    if (done) return;
-                    try {
-                        const doc = frame.contentDocument;
-                        if (!doc || frame.contentWindow.location.href === 'about:blank') return;
-                        if (doc.querySelector('input[name="entered_login"],form[action*="login"]')) {
-                            finish({state:'unknown',message:'Sesi login berakhir. Login ulang di admin.'}); return;
-                        }
-                        if (submitted) {
-                            finish(readResult(doc, kind, value) || {state:'unknown',message:'Format hasil tidak dikenali. Cek langsung di admin.'}); return;
-                        }
-                        const input = findSearchInput(doc, kind);
-                        const form = input?.form;
-                        if (!form) { finish({state:'unknown',message:'Form pencarian tidak ditemukan.'}); return; }
-                        for (const el of form.elements) {
-                            if (el === input || el.disabled) continue;
-                            if (el.tagName === 'INPUT' && ['text','search','tel','number','email'].includes(el.type)) el.value = '';
-                            if (el.tagName === 'SELECT') {
-                                const blank = [...el.options].findIndex(o => o.value === '' || /^(semua|all)$/i.test(norm(o.textContent)));
-                                if (blank >= 0) el.selectedIndex = blank;
-                            }
-                        }
-                        input.value = value;
-                        input.dispatchEvent(new frame.contentWindow.Event('input', {bubbles:true}));
-                        input.dispatchEvent(new frame.contentWindow.Event('change', {bubbles:true}));
-                        submitted = true;
-                        form.target = '_self';
-                        const btn = findSearchButton(form);
-                        if (btn) btn.click();
-                        else frame.contentWindow.HTMLFormElement.prototype.requestSubmit.call(form);
-                    } catch (error) { finish({state:'unknown',message:error.message || 'Pemeriksaan gagal.'}); }
-                };
-                frame.src = LIST_URL;
-                document.body.appendChild(frame);
-            });
-        }
-
-        async function fillAndRegister(data) {
-            if (document.querySelector('input[name="entered_login"]')) {
-                throw new Error('Sesi login berakhir. Login ulang di popup.');
-            }
-            const els = {};
-            const missing = [];
-            for (const key of ['userid','password','email','telepon','rekening','namarekening']) {
-                const el = findField(key);
-                if (!el) { missing.push(key); continue; }
-                els[key] = el;
-                setValue(el, key === 'password' ? String(data[key] || '') : String(data[key] || '').trim());
-            }
-            if (missing.length) {
-                throw new Error('Kolom tidak ditemukan: ' + missing.join(', '));
-            }
-            const referralField = findField('referral');
-            if (referralField && !data.referral) setValue(referralField, '');
-            if (data.referral) {
-                const ref = referralField;
-                if (!ref) throw new Error('Kolom referral tidak ditemukan.');
-                setValue(ref, String(data.referral).trim());
-            }
-            let bankEl = null;
-            for (const sel of BANK_SELECTORS) {
-                const list = [...document.querySelectorAll(sel)].filter(visible);
-                if (list.length) { bankEl = list[0]; break; }
-            }
-            if (!bankEl) {
-                bankEl = [...document.querySelectorAll('select')].filter(visible)
-                    .find(s => labelTexts(s).some(t => /^(bank|nama\s*bank)$/i.test(t)));
-            }
-            if (!bankEl) throw new Error('Pilihan bank tidak ditemukan.');
-            if (!setBank(bankEl, data.bank)) throw new Error(`Bank "${data.bank}" tidak ada di form.`);
-            const form = els.userid.form || els.userid.closest('form');
-            if (!form) throw new Error('Formulir pendaftaran tidak ditemukan.');
-            if (new Set(Object.values(els)).size !== Object.keys(els).length || Object.values(els).some(el => el.form !== form) || bankEl.form !== form) throw new Error('Pemetaan kolom tidak cocok. Periksa formulir admin.');
-            if (!form.reportValidity()) throw new Error('Lengkapi kolom wajib di formulir admin.');
-            return await submitAndWait(form);
-        }
-
-        function submitAndWait(form) {
-            return new Promise(resolve => {
-                const runnerName = 'admitoto-result-' + Date.now().toString(36);
-                const runner = document.createElement('iframe');
-                runner.name = runnerName;
-                runner.setAttribute('aria-hidden', 'true');
-                runner.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:900px;opacity:0;pointer-events:none;border:0';
-                document.body.appendChild(runner);
-
-                let done = false, poll = null, timeout = null;
-                const finish = r => {
-                    if (done) return;
-                    done = true;
-                    clearTimeout(timeout);
-                    clearInterval(poll);
-                    if (oldTarget === null) form.removeAttribute('target'); else form.setAttribute('target', oldTarget);
-                    setTimeout(() => { try { runner.remove(); } catch {} }, 3000);
-                    resolve(r);
-                };
-
-                timeout = setTimeout(() => {
-                    finish({ ok: null, message: 'Formulir terkirim, tetapi tidak ada respon dalam 20 detik. Cek daftar pemain.' });
-                }, 20000);
-
-                const oldTarget = form.getAttribute('target');
-                const initialMessages = new Set([...document.querySelectorAll('[role=alert],.alert,.success,.error')].map(el => norm(el.textContent)));
-                let lastContent = '';
-
-                poll = setInterval(() => {
-                    if (done) return;
-                    let doc = null, text = '';
-                    try {
-                        doc = runner.contentDocument;
-                        if (doc && doc.body) text = doc.body.innerText || doc.body.textContent || '';
-                    } catch {}
-
-                    if (doc) {
-                        const notices = [...doc.querySelectorAll('[role=alert],.alert,.success,.error')].map(el => norm(el.textContent)).join(' ');
-                        text = notices || (norm(text).length <= 400 ? norm(text) : '');
-                    }
-                    if (text && text !== lastContent) {
-                        lastContent = text;
-                        const t = text.toLowerCase();
-                        const bad = t.match(/gagal|kesalahan|error|tidak valid|sudah (ada|terdaftar)|duplikat|duplicate|invalid|ditolak/);
-                        const good = t.match(/berhasil|sukses|success|tersimpan|telah (di)?tambah|ditambahkan|registered|saved/);
-                        if (good && !bad && !/tidak berhasil|belum berhasil|unsuccessful|not successful/.test(t)) {
-                            finish({ ok: true, message: 'Pendaftaran berhasil dikirim!' });
-                            return;
-                        }
-                        if (bad) {
-                            finish({ ok: false, message: 'Situs menolak. Pesan: ' + text.trim().slice(0, 180) });
-                            return;
-                        }
-                    }
-
-                    const messages = [...document.querySelectorAll('[role=alert],.alert,.success,.error')]
-                        .map(el => norm(el.textContent)).filter(t => t && !initialMessages.has(t));
-                    for (const message of messages) {
-                        if (/gagal|error|invalid|duplikat|sudah terdaftar|tidak berhasil/i.test(message)) {
-                            finish({ok:false,message:message.slice(0,180)}); return;
-                        }
-                        if (/berhasil|sukses|successfully|telah ditambah/i.test(message)) {
-                            finish({ok:true,message:message.slice(0,180)}); return;
-                        }
-                    }
-                }, 500);
-
-                try {
-                    form.setAttribute('target', runnerName);
-                    const buttons = [...form.querySelectorAll('button:not([type="reset"]),input[type="submit"],input[type="button"]')].filter(visible);
-                    const btn = buttons.find(b => /tambah|simpan|daftar|register|submit|kirim|save|proses/i.test(norm(b.textContent || b.value || ''))) || buttons[0];
-                    if (!form.reportValidity()) { finish({ok:false,message:'Form admin belum valid.'}); return; }
-                    if (btn) btn.click();
-                    else HTMLFormElement.prototype.requestSubmit.call(form);
-                } catch (err) {
-                    finish({ ok: false, message: 'Gagal submit: ' + (err.message || err) });
-                }
-            });
-        }
-
-        function postToParent(type, payload = {}) {
-            const tgt = window.parent !== window ? window.parent : window.opener;
-            if (!tgt) return;
-            // Kirim hanya ke window parent/opener yang origin-nya cocok.
-            for (const origin of CHAT_PARENTS) {
-                try { tgt.postMessage({ type, ...payload }, origin); } catch {}
-            }
-        }
-
-        let registering = false;
-        window.addEventListener('message', async event => {
-            if (!CHAT_PARENTS.includes(event.origin) || event.source !== (inIframe ? window.parent : window.opener)) return;
-            const d = event.data || {};
-            if (!d.type) return;
-
-            if (d.type === 'check') {
-                if (!['uid','rek'].includes(d.kind) || typeof d.value !== 'string' || d.value.length > 100) return;
-                try {
-                    const res = await performCheck(d.kind, d.value);
-                    postToParent('check-result', { requestId: d.requestId, state: res.state, message: res.message });
-                } catch (err) {
-                    postToParent('check-result', { requestId: d.requestId, state: 'unknown', message: err.message || 'Pemeriksaan gagal.' });
-                }
-                return;
-            }
-
-            if (d.type === 'register') {
-                if (registering) { postToParent('register-result', {requestId:d.requestId,ok:false,message:'Pendaftaran lain masih diproses.'}); return; }
-                registering = true;
-                try {
-                    const res = await registerDirect(d.data || {});
-                    postToParent('register-result', { requestId: d.requestId, ok: res.ok, message: res.message });
-                } catch (err) {
-                    postToParent('register-result', { requestId: d.requestId, ok: false, message: err.message || 'Pendaftaran gagal.' });
-                } finally { registering = false; }
-                return;
-            }
-        });
-
-        function announceReady() {
-            if (document.querySelector('input[name="entered_login"]')) {
-                postToParent('login-required', {});
-                return;
-            }
-            if (findField('userid') && findField('password')) postToParent('bridge-ready', {});
-            else postToParent('login-required', {});
-        }
-
-        if (document.readyState === 'complete' || document.readyState === 'interactive') {
-            setTimeout(announceReady, 200);
-        } else {
-            window.addEventListener('load', () => setTimeout(announceReady, 200));
-        }
-    }
-
-    /* =====================================================================
-       ██ BUBBLE CEK EMAIL LINETOGEL & GOPATH BRIDGE
-       ===================================================================== */
-    function mountLinetogelEmailChecker() {
-        const isBridge = window.top !== window.self && (window.name === 'gopath-email-bridge' || new URLSearchParams(location.search).has('gopath_bridge'));
-
-        if (isBridge) {
-            installGopathBridge();
-            return;
-        }
-
-        if (window.top !== window.self) return;
-        if (document.getElementById('lt-email-bubble')) return;
-
-        const host = document.createElement('div');
-        host.id = 'lt-email-bubble';
-        host.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483647;';
-        const shadow = host.attachShadow({ mode: 'open' });
-
-        shadow.innerHTML = `
-        <style>
-        *{box-sizing:border-box}
-        :host{color-scheme:dark}
-        button,input,select{font:inherit}
-        button{cursor:pointer;border:0;background:none;color:inherit}
-        button:focus-visible,input:focus-visible{outline:3px solid #e0c58e;outline-offset:2px}
-        button:disabled{cursor:not-allowed;opacity:.55}
-        .bubble{width:min(360px,calc(100vw - 24px));background:radial-gradient(ellipse at top right,#b89b6120,transparent 55%),linear-gradient(155deg,#1d2c3b,#152331 70%);color:#e8eef3;border:1px solid #8d815f;border-radius:18px;box-shadow:0 20px 60px #07111b90,0 4px 16px #07111b40,inset 0 1px 0 #fce4b72b;overflow:hidden;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;transition:box-shadow .2s}
-        .bubble.minimized .body{display:none}
-        .header{display:flex;align-items:center;gap:10px;padding:14px 16px;background:radial-gradient(ellipse at 95% 0%,#bda26d28,transparent 65%),linear-gradient(115deg,#1d3043,#294252);border-bottom:1px solid #bba16d6b;cursor:grab;touch-action:none;user-select:none}
-        .header:active{cursor:grabbing}
-        .brand{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#f5e3b8,#bea16c);color:#3d3524;font-size:18px;font-weight:800;box-shadow:0 3px 10px #0003,inset 0 1px 0 #fff8}
-        .title{flex:1;min-width:0}
-        .title strong{display:block;font-size:14px;line-height:1.3;color:#f3e1bb}
-        .title small{display:block;font-size:11px;color:#b6c6d1;margin-top:1px}
-        .hdr-btn{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:7px;background:#12243350;border:1px solid #c6d8e12b;color:#eee6d6;font-size:16px;line-height:1}
-        .hdr-btn:hover{background:#ffffff20}
-        .body{padding:14px}
-        .field{display:flex;gap:8px;margin-bottom:10px}
-        .field input{flex:1;min-width:0;height:42px;padding:9px 11px;border:1px solid #536a7b;border-radius:10px;background-color:#142330;color:#f5f7fa;font-size:14px;box-shadow:inset 0 2px 5px #050c141a,0 1px 0 #ffffff06;transition:border-color .15s,background-color .15s}
-        .field input::placeholder{color:#a8b9c6}
-        .field input:hover{background-color:#1b2e3d;border-color:#899da9}
-        .field input:focus{outline:none;background-color:#1e3241;border-color:#e1c78f;box-shadow:0 0 0 3px #d7b97b20}
-        .btn-check{flex:none;padding:0 16px;height:42px;border-radius:10px;background:linear-gradient(115deg,#f0deb4,#d9bc83 60%,#c4a56c);color:#30291e;font-weight:800;font-size:13px;border:1px solid #f3dfb4;box-shadow:0 3px 10px #0002,inset 0 1px 0 #fff6;transition:background .15s,transform .15s}
-        .btn-check:hover{background:linear-gradient(115deg,#f9eac9,#e5cd9a)}
-        .btn-check:active{transform:translateY(1px)}
-        .btn-check:disabled{opacity:.6;cursor:wait}
-        .status{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:10px;font-size:13px;line-height:1.55;background:#293d4b;border:1px solid #526b7c;color:#c8d7e1;border-left-width:3px;transition:background .2s,border-color .2s,color .2s}
-        .status .icon{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:#3b5363;color:#dbe5ec;font-size:15px;font-weight:800}
-        .status .txt{flex:1;min-width:0;overflow-wrap:anywhere}
-        .status .txt strong{display:block;font-size:12px;font-weight:700;margin-bottom:2px}
-        .status .txt span{display:block;font-size:12px;line-height:1.5}
-        .status.info{background:#293d4b;border-color:#526b7c;color:#c8d7e1}
-        .status.info .icon{background:#3b5363;color:#dbe5ec}
-        .status.checking{background:#29364b;border-color:#6e88af;color:#cee2ff}
-        .status.checking .icon{background:#405674;color:#e3eeff;animation:spin 1.2s linear infinite}
-        .status.ok{background:#1f3d2f;border-color:#5b9e7a;color:#c6f0d8}
-        .status.ok .icon{background:#365f47;color:#d2ffe0}
-        .status.err{background:#442630;border-color:#b26b82;color:#ffd0dc}
-        .status.err .icon{background:#713e54;color:#ffe0e9}
-        .status.warn{background:#3f3723;border-color:#a68b56;color:#ffe4ad}
-        .status.warn .icon{background:#665231;color:#ffedc7}
-        @keyframes spin{to{transform:rotate(360deg)}}
-        .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-        .tool{flex:1;min-width:78px;padding:8px 10px;border-radius:8px;background:#2e4352;border:1px solid #627887;color:#e0e9ee;font-size:11px;font-weight:600;transition:background .15s}
-        .tool:hover{background:#3b5363}
-        .tool:disabled{opacity:.45;cursor:not-allowed}
-        .note{margin-top:10px;padding:8px 10px;border-radius:8px;background:#1d2c3b80;border:1px solid #3f5869;font-size:10.5px;line-height:1.55;color:#a9b8c4}
-        .toasts{position:fixed;right:16px;bottom:calc(20px + 100% + 10px);display:flex;flex-direction:column;gap:8px;z-index:2147483647;width:min(340px,calc(100vw - 32px));pointer-events:none}
-        .toast{display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border:1px solid #708593;border-radius:11px;background:#293e4d;color:#f2f6f9;box-shadow:0 10px 30px #09071466;font-size:12px;line-height:1.5;opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:auto}
-        .toast.show{opacity:1;transform:translateY(0)}
-        .t-ico{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:#485b68;color:#f1dab0;font-weight:800;font-size:13px}
-        .t-msg{flex:1;overflow-wrap:anywhere}
-        .toast-ok .t-ico{background:#365642;color:#d0f5de}
-        .toast-err .t-ico{background:#6c3c51;color:#ffdae7}
-        .toast-warn .t-ico{background:#655131;color:#ffe6b5}
-        @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-        </style>
-        <div class="bubble" id="bubble" role="complementary" aria-label="Cek email Linetogel">
-          <div class="header" id="hdr">
-            <span class="brand" aria-hidden="true">@</span>
-            <div class="title">
-              <strong>Cek Email Register</strong>
-              <small>Linetogel / Gopath · cek otomatis</small>
-            </div>
-            <button type="button" class="hdr-btn" id="minBtn" title="Kecilkan" aria-label="Kecilkan">−</button>
-            <button type="button" class="hdr-btn" id="closeBtn" title="Tutup" aria-label="Tutup">×</button>
-          </div>
-          <div class="body">
-            <div class="field">
-              <input type="email" id="emailInput" placeholder="contoh@email.com" autocomplete="off" spellcheck="false" aria-label="Alamat email yang ingin diperiksa">
-              <button type="button" class="btn-check" id="checkBtn">Cek</button>
-            </div>
-            <div class="status info" id="statusBox" role="status" aria-live="polite">
-              <span class="icon" id="statusIcon" aria-hidden="true">ℹ</span>
-              <div class="txt">
-                <strong id="statusTitle">BELUM DIPERIKSA</strong>
-                <span id="statusText">Tempel email; pemeriksaan akan berjalan otomatis.</span>
-              </div>
-            </div>
-            <div class="tools">
-              <button type="button" class="tool" id="clearBtn">Kosongkan</button>
-              <button type="button" class="tool" id="copyBtn" disabled>Salin email</button>
-              <button type="button" class="tool" id="fillBtn" disabled>Isi ke form</button>
-            </div>
-            <div class="note">
-              Status diambil dari respons validasi server (AJAX) dan indikator visual form.
-              Jika situs tidak menampilkan indikator apa pun, periksa manual di form register.
-            </div>
-          </div>
-        </div>
-        <div class="toasts" id="toasts" aria-live="polite"></div>
-        `;
-
-        document.body.appendChild(host);
-
-        const $ = id => shadow.getElementById(id);
-        const bubble = $('bubble');
-        const emailInput = $('emailInput');
-        const checkBtn = $('checkBtn');
-        const clearBtn = $('clearBtn');
-        const copyBtn = $('copyBtn');
-        const fillBtn = $('fillBtn');
-        const statusBox = $('statusBox');
-        const statusIcon = $('statusIcon');
-        const statusTitle = $('statusTitle');
-        const statusText = $('statusText');
-        const minBtn = $('minBtn');
-        const closeBtn = $('closeBtn');
-        const toasts = $('toasts');
-        const hdr = $('hdr');
-
-        let lastEmail = '';
-        let lastState = null;
-        let checking = false;
-        let ajaxDetected = null;
-        let ajaxSource = null;
-
-        function toast(msg, kind = 'info', ms = 3800) {
-            const el = document.createElement('div');
-            el.className = 'toast toast-' + kind;
-            const ico = { ok: '✓', err: '✕', warn: '!', info: 'ℹ' }[kind] || 'ℹ';
-            el.innerHTML = `<span class="t-ico">${ico}</span><span class="t-msg"></span>`;
-            el.querySelector('.t-msg').textContent = msg;
-            toasts.appendChild(el);
-            requestAnimationFrame(() => el.classList.add('show'));
-            setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, ms);
-        }
-
-        function setStatus(kind, title, detail) {
-            statusBox.className = 'status ' + kind;
-            const icons = { ok: '✓', err: '✕', warn: '!', info: 'ℹ', checking: '⟳' };
-            statusIcon.textContent = icons[kind] || 'ℹ';
-            statusTitle.textContent = title;
-            statusText.textContent = detail || '';
-            lastState = kind;
-        }
-
-        function updateButtons() {
-            const has = !!lastEmail;
-            copyBtn.disabled = !has;
-            fillBtn.disabled = !has;
-        }
-
-        function analyzeResponse(url, body) {
-            if (!body) return false;
-            const lower = String(body).toLowerCase();
-            const urlStr = String(url || '').toLowerCase();
-
-            if (!/email|mail|register|check|available|exist|taken|used|valid/.test(urlStr) &&
-                !/email|mail|available|exist|taken|used|tersedia|digunakan|terdaftar/.test(lower)) {
-                return false;
-            }
-
-            const usedPatterns = [
-                /"available"\s*:\s*false/,
-                /"exists"\s*:\s*true/,
-                /"taken"\s*:\s*true/,
-                /"used"\s*:\s*true/,
-                /email\s*(sudah|telah)\s*(di)?gunakan/i,
-                /email\s*sudah\s*terdaftar/i,
-                /email\s*(tidak|sudah tidak)\s*(tersedia|valid|boleh)/i,
-                /already\s*(used|registered|exists|taken)/i,
-                /email.*(is\s*)?(already\s*)?(used|taken|registered|exists)/i,
-                /(used|taken|registered|exists).*email/i,
-                /not\s*available/i
-            ];
-
-            const availablePatterns = [
-                /"available"\s*:\s*true/,
-                /"exists"\s*:\s*false/,
-                /"taken"\s*:\s*false/,
-                /"used"\s*:\s*false/,
-                /email\s*tersedia/i,
-                /email\s*belum\s*(di)?gunakan/i,
-                /email\s*belum\s*terdaftar/i,
-                /not\s*(used|registered|exists|taken)/i,
-                /email\s*(is\s*)?(available|valid|free|ok)/i,
-                /(available|free)\s*email/i
-            ];
-
-            if (usedPatterns.some(p => p.test(lower))) {
-                ajaxDetected = 'err';
-                ajaxSource = urlStr;
-                if (checking) {
-                    setStatus('err', '✕ EMAIL SUDAH DIGUNAKAN', 'Email sudah dipakai orang lain. Gunakan email lain.');
-                }
-                return true;
-            }
-            if (availablePatterns.some(p => p.test(lower))) {
-                ajaxDetected = 'ok';
-                ajaxSource = urlStr;
-                if (checking) {
-                    setStatus('ok', '✓ EMAIL BELUM DIGUNAKAN', 'Email tersedia dan bisa didaftarkan.');
-                }
-                return true;
-            }
-            return false;
-        }
-
-        const originalFetch = window.fetch;
-        if (typeof originalFetch === 'function') {
-            window.fetch = async function (...args) {
-                const response = await originalFetch.apply(this, args);
-                try {
-                    const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-                    const clone = response.clone();
-                    const text = await clone.text();
-                    analyzeResponse(url, text);
-                } catch {}
-                return response;
-            };
-        }
-
-        const XHR = XMLHttpRequest.prototype;
-        const originalOpen = XHR.open;
-        const originalSend = XHR.send;
-        XHR.open = function (method, url, ...rest) {
-            this._lt_url = url;
-            return originalOpen.call(this, method, url, ...rest);
-        };
-        XHR.send = function (...args) {
-            this.addEventListener('load', function () {
-                try {
-                    const url = this._lt_url || '';
-                    if (/email|mail|check|available|exist|taken|used|valid|register/i.test(url)) {
-                        analyzeResponse(url, this.responseText);
-                    }
-                } catch {}
-            });
-            return originalSend.apply(this, args);
-        };
-
-        function findEmailInput() {
-            const selectors = [
-                'input[type="email"]',
-                'input[name*="email" i]',
-                'input[id*="email" i]',
-                'input[name*="mail" i]',
-                'input[id*="mail" i]',
-                'input[placeholder*="email" i]',
-                'input[placeholder*="mail" i]'
-            ];
-            for (const sel of selectors) {
-                const list = document.querySelectorAll(sel);
-                for (const el of list) {
-                    if (el === emailInput) continue;
-                    if (el.offsetParent !== null && !el.disabled && !el.readOnly && el.type !== 'hidden') {
-                        return el;
-                    }
-                }
-            }
-            const all = document.querySelectorAll('input');
-            for (const el of all) {
-                if (el === emailInput) continue;
-                const meta = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '')).toLowerCase();
-                if (meta.includes('email') && el.offsetParent !== null && !el.disabled && el.type !== 'hidden') {
-                    return el;
-                }
-            }
-            return null;
-        }
-
-        function waitForEmailInput(timeout = 15000) {
-            return new Promise((resolve, reject) => {
-                const existing = findEmailInput();
-                if (existing) return resolve(existing);
-
-                const observer = new MutationObserver(() => {
-                    const el = findEmailInput();
-                    if (el) {
-                        observer.disconnect();
-                        clearTimeout(timer);
-                        resolve(el);
-                    }
-                });
-                observer.observe(document.body, { childList: true, subtree: true });
-
-                const timer = setTimeout(() => {
-                    observer.disconnect();
-                    reject(new Error('Kolom email tidak ditemukan dalam ' + Math.round(timeout / 1000) + ' detik. Halaman mungkin belum selesai dimuat.'));
-                }, timeout);
-            });
-        }
-
-        function findVisualIndicator(emailEl) {
-            let container = emailEl.parentElement;
-            let best = null;
-            for (let i = 0; i < 5 && container; i++) {
-                const text = (container.innerText || container.textContent || '').toLowerCase();
-                if (/tersedia|digunakan|terdaftar|available|used|registered|valid|invalid|sudah|belum/i.test(text)) {
-                    best = container;
-                    break;
-                }
-                container = container.parentElement;
-            }
-            container = best || emailEl.parentElement;
-            if (!container) return null;
-
-            const text = (container.innerText || container.textContent || '').toLowerCase();
-
-            if (/sudah\s*(di)?gunakan|telah\s*(di)?gunakan|sudah\s*terdaftar|already\s*(used|registered|taken)|email\s*(tidak|sudah tidak)\s*(tersedia|valid)|email.*sudah.*(dipakai|digunakan|terdaftar)/i.test(text)) {
-                return { state: 'err', message: 'Email sudah digunakan' };
-            }
-            if (/tersedia|belum\s*(di)?gunakan|belum\s*terdaftar|available|not\s*used|email\s*(is\s*)?(available|valid|free|ok)/i.test(text)) {
-                return { state: 'ok', message: 'Email tersedia (belum digunakan)' };
-            }
-
-            const icons = container.querySelectorAll(
-                'i,svg,span,img,.icon,.fa,[class*="check"],[class*="valid"],[class*="error"],[class*="times"],[class*="success"],[class*="danger"],[class*="ok"],[class*="remove"]'
-            );
-            for (const el of icons) {
-                if (el === emailEl) continue;
-                const cls = String(el.className?.baseVal || el.className || '') + ' ' + (el.getAttribute('class') || '');
-                const iconText = (el.textContent || '').trim();
-                const aria = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.getAttribute('data-icon') || '');
-
-                if (/fa-check|fa-circle-check|check-circle|checkmark|check-mark|is-valid|valid-feedback|valid-tooltip|icon-success|icon-ok|glyphicon-ok|bi-check|success|text-success|text-green|has-success/i.test(cls) ||
-                    /^[✓✔]$/.test(iconText) ||
-                    /valid|available|tersedia|ok|success|benar|hijau/i.test(aria)) {
-                    return { state: 'ok', message: 'Email tersedia (belum digunakan)' };
-                }
-
-                if (/fa-times|fa-xmark|fa-circle-xmark|times-circle|xmark|is-invalid|invalid-feedback|invalid-tooltip|icon-error|icon-remove|glyphicon-remove|bi-x|error|danger|text-danger|text-red|has-error/i.test(cls) ||
-                    /^[✕×✖❌]$/.test(iconText) ||
-                    /invalid|error|used|taken|registered|digunakan|salah|merah/i.test(aria)) {
-                    return { state: 'err', message: 'Email sudah digunakan' };
-                }
-            }
-
-            return null;
-        }
-
-        function fireEvents(el) {
-            ['input', 'change', 'blur', 'keyup'].forEach(type => {
-                try { el.dispatchEvent(new Event(type, { bubbles: true })); } catch {}
-            });
-            try { el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', bubbles: true })); } catch {}
-            try { el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); } catch {}
-            try { el.dispatchEvent(new Event('input', { bubbles: true, composed: true })); } catch {}
-        }
-
-        async function checkEmail() {
-            if (checking) return;
-            const email = emailInput.value.trim();
-
-            if (!email) {
-                toast('Masukkan email terlebih dahulu.', 'warn');
-                emailInput.focus();
-                return;
-            }
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-                setStatus('warn', 'FORMAT TIDAK VALID', 'Masukkan alamat email yang benar (contoh: nama@email.com).');
-                toast('Format email tidak valid.', 'warn');
-                emailInput.focus();
-                return;
-            }
-
-            checking = true;
-            ajaxDetected = null;
-            ajaxSource = null;
-            checkBtn.disabled = true;
-            checkBtn.textContent = '...';
-            setStatus('checking', 'MEMERIKSA…', 'Mengisi email ke form dan menunggu validasi server…');
-
-            try {
-                const emailEl = await waitForEmailInput();
-                emailEl.focus();
-                emailEl.value = email;
-                fireEvents(emailEl);
-                try { emailEl.blur(); } catch {}
-
-                const start = Date.now();
-                let result = null;
-
-                while (Date.now() - start < 8000) {
-                    await new Promise(r => setTimeout(r, 400));
-
-                    if (ajaxDetected === 'ok') {
-                        setStatus('ok', '✓ EMAIL BELUM DIGUNAKAN', 'Email tersedia dan bisa didaftarkan.');
-                        lastEmail = email;
-                        updateButtons();
-                        toast('Email tersedia (belum digunakan).', 'ok', 5000);
-                        return;
-                    }
-                    if (ajaxDetected === 'err') {
-                        setStatus('err', '✕ EMAIL SUDAH DIGUNAKAN', 'Email sudah dipakai orang lain. Gunakan email lain.');
-                        lastEmail = email;
-                        updateButtons();
-                        toast('Email sudah digunakan oleh orang lain.', 'err', 5000);
-                        return;
-                    }
-
-                    result = findVisualIndicator(emailEl);
-                    if (result) break;
-                }
-
-                if (result) {
-                    if (result.state === 'ok') {
-                        setStatus('ok', '✓ EMAIL BELUM DIGUNAKAN', result.message + '.');
-                        toast('Email tersedia.', 'ok', 5000);
-                    } else {
-                        setStatus('err', '✕ EMAIL SUDAH DIGUNAKAN', result.message + '.');
-                        toast('Email sudah digunakan.', 'err', 5000);
-                    }
-                    lastEmail = email;
-                    updateButtons();
-                } else {
-                    setStatus('warn', 'INDIKATOR TIDAK TERDETEKSI', 'Situs tidak menampilkan indikator otomatis. Coba klik di luar field email, atau periksa manual di form register.');
-                    toast('Indikator tidak terdeteksi. Periksa manual di form.', 'warn', 6000);
-                }
-            } catch (err) {
-                setStatus('warn', 'GAGAL MEMERIKSA', err.message || 'Terjadi kesalahan.');
-                toast(err.message || 'Gagal memeriksa email.', 'err', 5000);
-            } finally {
-                checking = false;
-                checkBtn.disabled = false;
-                checkBtn.textContent = 'Cek';
-            }
-        }
-
-        // Pemeriksaan pada bubble lokal Gopath juga dimulai otomatis setelah paste/ketik.
-        // Bubble utama LiveChat menggunakan bridge di atas.
-        let localEmailTimer = null;
-        emailInput.addEventListener('input', () => {
-            clearTimeout(localEmailTimer);
-            if (!emailInput.value.trim()) {
-                setStatus('info','BELUM DIPERIKSA','Tempel email; pemeriksaan berjalan otomatis.');
-                return;
-            }
-            if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailInput.value.trim())) {
-                localEmailTimer = setTimeout(() => { if (!checking) checkEmail(); }, 700);
-            }
-        });
-        checkBtn.addEventListener('click', checkEmail);
-
-        emailInput.addEventListener('keydown', e => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                checkEmail();
-            }
-        });
-
-        clearBtn.addEventListener('click', () => {
-            emailInput.value = '';
-            setStatus('info', 'BELUM DIPERIKSA', 'Masukkan email lalu klik Cek.');
-            lastEmail = '';
-            lastState = null;
-            ajaxDetected = null;
-            ajaxSource = null;
-            updateButtons();
-            emailInput.focus();
-        });
-
-        copyBtn.addEventListener('click', async () => {
-            if (!lastEmail) return;
-            try {
-                if (navigator.clipboard?.writeText) {
-                    await navigator.clipboard.writeText(lastEmail);
-                } else {
-                    throw new Error('Clipboard tidak tersedia');
-                }
-                toast('Email disalin ke clipboard.', 'ok');
-            } catch {
-                try {
-                    const ta = document.createElement('textarea');
-                    ta.value = lastEmail;
-                    document.body.appendChild(ta);
-                    ta.select();
-                    document.execCommand('copy');
-                    ta.remove();
-                    toast('Email disalin.', 'ok');
-                } catch {
-                    toast('Gagal menyalin email.', 'warn');
-                }
-            }
-        });
-
-        fillBtn.addEventListener('click', async () => {
-            if (!lastEmail) return;
-            try {
-                const emailEl = await waitForEmailInput(3000);
-                emailEl.focus();
-                emailEl.value = lastEmail;
-                fireEvents(emailEl);
-                toast('Email diisi ke form register.', 'ok');
-            } catch (err) {
-                toast(err.message, 'warn');
-            }
-        });
-
-        minBtn.addEventListener('click', () => {
-            bubble.classList.toggle('minimized');
-        });
-
-        closeBtn.addEventListener('click', () => {
-            host.style.display = 'none';
-        });
-
-        let drag = null;
-        hdr.addEventListener('pointerdown', e => {
-            if (e.target.closest('button')) return;
-            const r = host.getBoundingClientRect();
-            drag = { x: e.clientX - r.left, y: e.clientY - r.top };
-            e.currentTarget.setPointerCapture(e.pointerId);
-        });
-        hdr.addEventListener('pointermove', e => {
-            if (!drag) return;
-            host.style.right = 'auto';
-            host.style.bottom = 'auto';
-            host.style.left = Math.max(8, Math.min(e.clientX - drag.x, innerWidth - host.offsetWidth - 8)) + 'px';
-            host.style.top = Math.max(8, Math.min(e.clientY - drag.y, innerHeight - host.offsetHeight - 8)) + 'px';
-        });
-        hdr.addEventListener('pointerup', () => { drag = null; });
-        hdr.addEventListener('pointercancel', () => { drag = null; });
-
-        setTimeout(() => { try { emailInput.focus(); } catch {} }, 600);
-        setTimeout(() => {
-            toast('Bubble siap. Masukkan email lalu klik Cek.', 'info', 4000);
-        }, 800);
-    }
-
-    /* =====================================================================
-       ██ GOPATH BRIDGE (UNTUK IFrame TERSEMBUNYI DI ADMITOTO)
-       ===================================================================== */
-    function installGopathBridge() {
-        // BRIDGE hanya aktif pada iframe tersembunyi dari LiveChat/ChatGacor.
-        // window.name tetap ada meski Gopath redirect ke line38602.com.
-        if (window.top === window.self) return;
-        const ALLOWED_PARENTS = CHAT_PARENTS;
-        const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-        let currentToken = 0;
-        let lastRequest = '';
-
-        function send(type, args = {}) {
-            for (const origin of ALLOWED_PARENTS) {
-                try { window.parent.postMessage({type, ...args}, origin); } catch {}
-            }
-        }
-        function isVisible(el) {
-            if (!el || el.disabled || el.readOnly || el.type === 'hidden') return false;
-            const style = getComputedStyle(el);
-            return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0;
-        }
-        function findRegistrationEmail() {
-            const inputs = [...document.querySelectorAll('input[type="email"],input[name*="email" i],input[id*="email" i],input[placeholder*="email" i]')]
-                .filter(isVisible);
-            if (!inputs.length) return null;
-            const scored = inputs.map(input => {
-                let score = 0;
-                const form = input.closest('form');
-                const wrapper = input.closest('.form-group,.mb-3,.form-floating,.input-group,.form-item') || input.parentElement;
-                const attrs = [input.name,input.id,input.placeholder,input.getAttribute('autocomplete')].join(' ').toLowerCase();
-                if (/email/.test(attrs)) score += 3;
-                if (form) {
-                    const formMeta = ((form.id || '') + ' ' + (form.getAttribute('action') || '')).toLowerCase();
-                    if (/regist|daftar|signup|sign-up/.test(formMeta)) score += 10;
-                    if (form.querySelector('input[name*="referral" i],input[name*="rekening" i],input[name*="bank" i],select[name*="bank" i],input[name*="captcha" i]')) score += 8;
-                    if ([...form.querySelectorAll('input[type="password"]')].length >= 2) score += 7;
-                    if (/login|masuk|sign.?in/.test(formMeta)) score -= 15;
-                }
-                const label = [...(input.labels || [])].map(e=>e.textContent).join(' ');
-                if (/^\s*(email|e-mail)\s*\*?\s*$/i.test(label.trim())) score += 3;
-                if (/email/i.test(wrapper?.textContent || '')) score += 1;
-                const header = input.closest('header,nav,[role="navigation"]');
-                if (header) score -= 25;
-                return {input,score};
-            }).sort((a,b)=>b.score-a.score);
-            if (scored.length > 1 && scored[0].score === scored[1].score) return null;
-            return scored[0].input;
-        }
-        function setNativeValue(el, value) {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-            if (setter) setter.call(el,value);
-            else el.value = value;
-        }
-        function emitEvents(el) {
-            try { el.focus({preventScroll:true}); } catch {}
-            for (const type of ['input','keyup','change']) {
-                const event = type === 'keyup'
-                    ? new KeyboardEvent(type,{bubbles:true,key:'a'})
-                    : new Event(type,{bubbles:true});
-                el.dispatchEvent(event);
-            }
-            try { el.blur(); } catch {}
-        }
-        function statusFromNode(el) {
-            const text = String(el?.innerText || el?.textContent || '').trim().replace(/\s+/g,' ');
-            // Hindari kata seperti 'valid' / 'success' saja: itu bisa hanya validasi format email.
-            if (/(?:email|e-mail)[^.!\n]{0,70}(?:sudah|telah)[^.!\n]{0,35}(?:digunakan|dipakai|terdaftar)|(?:email|e-mail)[^.!\n]{0,60}(?:already|is already)[^.!\n]{0,35}(?:used|taken|registered|exists)|(?:email|e-mail)[^.!\n]{0,55}(?:tidak tersedia|not available|unavailable)|(?:already used|already registered)[^.!\n]{0,40}(?:email|e-mail)/i.test(text))
-                return {state:'err',message:'Status tidak tersedia terdeteksi pada area email.'};
-            if (/(?:email|e-mail)[^.!\n]{0,55}(?:belum digunakan|belum terdaftar|tersedia|available|not used|not registered|is free)|(?:tersedia|available)[^.!\n]{0,35}(?:email|e-mail)/i.test(text))
-                return {state:'ok',message:'Status tersedia terdeteksi pada area email.'};
-            return null;
-        }
-        function inspectEmailArea(el) {
-            // Scoped: jangan baca teks seluruh halaman, icon global, atau border hijau format.
-            const candidates = [];
-            const selectors = ['.form-group','.form-floating','.form-item','.input-group','.field','.mb-3','.mb-4','[class*="field"]','[class*="form-group"]'];
-            let cur=el.parentElement;
-            for (let i=0;cur && i<4 && cur!==document.body;i++,cur=cur.parentElement) {
-                if (cur.querySelectorAll('input').length > 2) break;
-                if (selectors.some(sel=>cur.matches?.(sel)) || i<=1) candidates.push(cur);
-            }
-            for (const node of candidates) {
-                const res = statusFromNode(node);
-                if (res) return res;
-            }
-            // Icon di area email bisa bermakna validasi format saja. Jangan menganggap
-            // sekadar centang hijau sebagai bukti server memastikan email unik.
-            return null;
-        }
-        async function waitForEmail(max=14000) {
-            const end=Date.now()+max;
-            while (Date.now() < end) {
-                const field=findRegistrationEmail();
-                if (field) return field;
-                await delay(350);
-            }
-            return null;
-        }
-        function isAllowedMessage(event) {
-            return event.source === window.parent && ALLOWED_PARENTS.includes(event.origin);
-        }
-        window.addEventListener('message', async event => {
-            if (!isAllowedMessage(event)) return;
-            const d=event.data;
-            if (!d || typeof d !== 'object') return;
-            if (d.type === 'gopath-bridge-ping-v113') {
-                send('gopath-bridge-ready-v113');
-                return;
-            }
-            if (d.type !== 'gopath-check-email-v113') return;
-            const email=String(d.email||'').trim().toLowerCase();
-            const requestId=String(d.requestId||'');
-            if (!requestId || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-                send('gopath-email-result-v113',{requestId,state:'unknown',message:'Format email tidak sesuai.'});
-                return;
-            }
-            if (lastRequest === requestId) return;
-            lastRequest=requestId;
-            const token=++currentToken;
-            const input=await waitForEmail(3500);
-            if (token!==currentToken) return;
-            if (!input) {
-                send('gopath-email-result-v113',{requestId,state:'unknown',message:'Input Email pada formulir pendaftaran tidak ditemukan.'});
-                return;
-            }
-            // Set kosong lebih dahulu untuk membersihkan indikator pemeriksaan sebelumnya.
-            setNativeValue(input,''); emitEvents(input);
-            await delay(80);
-            if (token!==currentToken) return;
-            setNativeValue(input,email);
-            emitEvents(input);
-            const end=Date.now()+9000;
-            while (Date.now()<end) {
-                if (token!==currentToken) return;
-                await delay(350);
-                const value=String(input.value||'').trim().toLowerCase();
-                if (value!==email) {
-                    send('gopath-email-result-v113',{requestId,state:'unknown',message:'Kolom Email berubah ketika diperiksa.'});
-                    return;
-                }
-                const result=inspectEmailArea(input);
-                if (result) {
-                    send('gopath-email-result-v113',{requestId,...result});
-                    return;
-                }
-            }
-            send('gopath-email-result-v113',{requestId,state:'unknown',message:'Tidak ditemukan keterangan tersedia/terdaftar yang spesifik untuk Email.'});
-        });
-        // Siapkan bridge tanpa membuka tab. Selalu beri sinyal siap setelah listener terpasang.
-        send('gopath-bridge-ready-v113');
-    }
-
-    /* =====================================================================
-       GOPATH EMAIL BACKGROUND WORKER v12 — NO IFRAME
-       - Proses nyata terjadi di tab register, bukan HTML hasil fetch.
-       - Hanya validasi satu email yang dipaste; tidak submit pendaftaran.
-       - Hasil hijau hanya jika ada bukti status ketersediaan dari server.
-       ===================================================================== */
-    function installGopathBackgroundWorker() {
-        if (window.top !== window.self || typeof GM_addValueChangeListener !== 'function') return;
-        if (window.__tmGopathWorkerV12) return;
-        window.__tmGopathWorkerV12 = true;
-
-        const REQ = 'tm_gopath_email_req_v12';
-        const RES = 'tm_gopath_email_res_v12';
-        const HB = 'tm_gopath_email_heartbeat_v12';
-        const workerId = Math.random().toString(36).slice(2);
-        const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-        let serial = 0;
-        let currentEmail = '';
-        let startAt = 0;
-        let networkResponses = [];
-
-        function heartbeat() {
-            try { GM_setValue(HB, {at:Date.now(), workerId, url:location.origin+location.pathname}); } catch {}
-        }
-        heartbeat();
-        setInterval(heartbeat, 1700);
-
-        function findRealEmail() {
-            const fields = [...document.querySelectorAll('input[type="email"], input[name*="email" i], input[id*="email" i],input[placeholder*="email" i]')]
-                .filter(el => !el.disabled && !el.readOnly && el.type !== 'hidden' && el.getClientRects().length);
-            const scored = fields.map(el => {
-                const f = el.form || el.closest('form');
-                const meta = [el.name, el.id, el.placeholder].join(' ').toLowerCase();
-                const fmeta = f ? [f.id,f.getAttribute('action')].join(' ').toLowerCase() : '';
-                let score = /email/.test(meta) ? 5 : 0;
-                if (f && /register|regist|daftar|signup|sign-up/.test(fmeta)) score += 10;
-                if (f && f.querySelectorAll('input[type="password"]').length >= 2) score += 8;
-                if (f && f.querySelector('select[name*="bank" i],input[name*="rekening" i],input[name*="referral" i]')) score += 8;
-                if (el.closest('header,nav,[role="navigation"]')) score -= 20;
-                if (/login|signin|sign-in|masuk/.test(fmeta)) score -= 20;
-                return {el,score};
-            }).sort((a,b)=>b.score-a.score);
-            if (!scored.length || (scored.length > 1 && scored[0].score === scored[1].score)) return null;
-            return scored[0].el;
-        }
-
-        function writeInput(el, value) {
-            const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-            const setter = Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype,'value')?.set;
-            if (setter) setter.call(el, value); else el.value = value;
-            try { el.focus({preventScroll:true}); } catch {}
-            try { el.dispatchEvent(new page.InputEvent('input',{bubbles:true,inputType:'insertText',data:value})); }
-            catch { el.dispatchEvent(new Event('input',{bubbles:true})); }
-            el.dispatchEvent(new page.Event('change',{bubbles:true}));
-            el.dispatchEvent(new page.KeyboardEvent('keyup',{bubbles:true,key:'Tab'}));
-            try { el.blur(); } catch {}
-        }
-
-        // Hindari respons login/password dan respons check lain; kenali hanya
-        // keterangan ketersediaan email yang muncul sesudah input diganti.
-        function classifyMessage(text) {
-            text = String(text || '').replace(/\s+/g,' ').slice(0,500);
-            if (/(?:email|e-mail)[^.!]{0,85}(?:sudah|telah)\s*(?:di)?(?:gunakan|pakai|daftar)|(?:email|e-mail)[^.!]{0,75}(?:already|taken|exists|used|registered|not available)|(?:email|e-mail)[^.!]{0,85}(?:tidak tersedia)|(?:sudah\s*terdaftar|already\s*(?:used|registered|taken))[^.!]{0,40}(?:email|e-mail)/i.test(text)) {
-                return {state:'err',message:'Situs menyatakan email sudah terdaftar.'};
-            }
-            if (/(?:email|e-mail)[^.!]{0,85}(?:belum\s*(?:di)?gunakan|belum\s*terdaftar|tersedia|available|not\s*(?:used|registered)|is\s*free)|(?:tersedia|available)[^.!]{0,35}(?:email|e-mail)/i.test(text)) {
-                return {state:'ok',message:'Situs menyatakan email tersedia.'};
-            }
-            return null;
-        }
-
-        function classifyNetwork(entry, email) {
-            // Harus ada kaitan dengan input email, bukan response umum dari halaman.
-            const context = (entry.url+' '+entry.request).toLowerCase();
-            const responseText = String(entry.response || '');
-            const emailRelated = /(?:email|e-mail|check.?mail|validate.?mail)/i.test(context);
-            const exactEmail = context.includes(email.toLowerCase());
-            if (!emailRelated && !exactEmail) return null;
-            // Hanya tanggapan request yang DIMULAI setelah email baru ditempel.
-            if ((entry.sentAt || entry.at) < startAt || entry.at > Date.now()) return null;
-            let decoded = context;
-            try { decoded = decodeURIComponent(context.replace(/\+/g,' ')); } catch {}
-            // Tolak respons untuk email berbeda/permintaan lama.
-            const mentionedEmails = decoded.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [];
-            if (mentionedEmails.length && !mentionedEmails.includes(email.toLowerCase())) return null;
-            const explicit = classifyMessage(responseText);
-            if (explicit) return explicit;
-            if (!emailRelated || !/check|validat|exists|available|unique|used|taken|email/i.test(entry.url)) return null;
-            let obj;
-            try { obj = JSON.parse(responseText); } catch { return null; }
-            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-            const known = obj.data && typeof obj.data === 'object' && !Array.isArray(obj.data) ? obj.data : obj;
-            if (known.email && String(known.email).toLowerCase() !== email) return null;
-            const pairs = [['available',true,'ok'],['available',false,'err'],
-                ['exists',true,'err'],['exists',false,'ok'],
-                ['taken',true,'err'],['taken',false,'ok'],
-                ['is_available',true,'ok'],['is_available',false,'err'],
-                ['is_unique',true,'ok'],['is_unique',false,'err'],
-                ['email_exists',true,'err'],['email_exists',false,'ok']];
-            for (const [key,val,state] of pairs) {
-                if (Object.prototype.hasOwnProperty.call(known,key) && known[key] === val) {
-                    return {state,message:'Respons validasi email diterima dari Gopath.'};
-                }
-            }
-            for (const key of ['message','error','email_error','email_message']) {
-                if (typeof known[key] === 'string') {
-                    const found = classifyMessage(known[key]);
-                    if (found) return found;
-                }
-            }
-            return null;
-        }
-
-        function inspectEmailArea(input) {
-            let node = input.parentElement;
-            for (let depth=0; node && node !== document.body && depth < 4; depth++, node=node.parentElement) {
-                if (node.querySelectorAll('input').length > 2) break;
-                const text = (node.innerText || node.textContent || '').slice(0,500);
-                const explicit = classifyMessage(text);
-                if (explicit) return explicit;
-            }
-            // Jika ada panggilan validasi email dari situs, indikator visual
-            // yang terkait hanya dengan kolom Email boleh digunakan. Tanpa
-            // panggilan itu, centang bisa sekadar menandakan format benar.
-            const hasEmailAjax = networkResponses.some(entry =>
-                (entry.sentAt || entry.at) >= startAt && /email|e-mail|check.?mail|validat/i.test(entry.url+' '+entry.request));
-            if (!hasEmailAjax) return null;
-            let area = input.parentElement;
-            for (let depth=0; area && area!==document.body && depth<3; ++depth,area=area.parentElement) {
-                if (area.querySelectorAll('input').length>1) break;
-                const icons = [...area.querySelectorAll('svg,i,[class*="icon"],[class*="feedback"],[class*="check"],[class*="cross"]')];
-                for (const ico of icons) {
-                    if (ico === input) continue;
-                    if (getComputedStyle(ico).display==='none' || getComputedStyle(ico).visibility==='hidden') continue;
-                    const attr = [ico.getAttribute('class'),ico.getAttribute('aria-label'),ico.getAttribute('title'),ico.getAttribute('data-icon')].join(' ').toLowerCase();
-                    const glyph=(ico.textContent||'').trim();
-                    if (/fa-times|fa-xmark|bi-x|circle-x|close-circle|icon-error|icon-invalid|text-danger|text-red|is-invalid|invalid-feedback/i.test(attr) || /^[✕×✖❌]$/.test(glyph))
-                        return {state:'err',message:'Indikator X pada kolom Email muncul setelah validasi situs.'};
-                    if (/fa-check|bi-check|check-circle|circle-check|icon-success|icon-valid|text-success|text-green|valid-feedback/i.test(attr) || /^[✓✔]$/.test(glyph))
-                        return {state:'ok',message:'Indikator centang Email muncul setelah validasi situs.'};
-                }
-            }
-            return null;
-        }
-
-        // Sniffer untuk respons AJAX yang dihasilkan oleh validator asli pada situs.
-        // Tidak membuat request registrasi atau menebak endpoint API.
-        function installNetworkObserver() {
-            try {
-                const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-                if (page.__tmEmailNetV12) return;
-                page.__tmEmailNetV12 = true;
-                const bodyText = body => {
-                    if (!body) return '';
-                    if (typeof body === 'string') return body;
-                    try { if (typeof body.entries === 'function') return [...body.entries()].map(([k,v])=>k+'='+v).join('&'); }
-                    catch {}
-                    return String(body);
-                };
-                if (typeof page.fetch === 'function') {
-                    const fetch0 = page.fetch;
-                    page.fetch = function(...args) {
-                        const requestUrl = String(typeof args[0] === 'string' ? args[0] : args[0]?.url || '');
-                        const requestBody = bodyText(args[1]?.body);
-                        const sentAt=Date.now();
-                        return fetch0.apply(this,args).then(res => {
-                            try {
-                                if (res.ok) res.clone().text().then(body => {
-                                    networkResponses.push({at:Date.now(),sentAt,url:requestUrl,request:requestBody,response:body.slice(0,10000)});
-                                    networkResponses=networkResponses.slice(-25);
-                                }).catch(()=>{});
-                            } catch {}
-                            return res;
-                        });
-                    };
-                }
-                const proto = page.XMLHttpRequest?.prototype;
-                if (proto && proto.open && proto.send) {
-                    const open0 = proto.open, send0 = proto.send;
-                    proto.open = function(method,url,...rest) {
-                        this.__tmCheckUrlV12 = String(url||'');
-                        return open0.call(this,method,url,...rest);
-                    };
-                    proto.send = function(body) {
-                        const requestBody = bodyText(body);
-                        const sentAt = Date.now();
-                        this.addEventListener('load', function() {
-                            try {
-                                if (this.status >= 200 && this.status < 300 && typeof this.responseText === 'string') {
-                                    networkResponses.push({at:Date.now(),sentAt,url:this.__tmCheckUrlV12||'',request:requestBody,response:this.responseText.slice(0,10000)});
-                                    networkResponses=networkResponses.slice(-25);
-                                }
-                            } catch {}
-                        });
-                        return send0.call(this,body);
-                    };
-                }
-            } catch {}
-        }
-        installNetworkObserver();
-
-        async function check(req) {
-            if (!req || typeof req !== 'object' || !req.id || !req.email) return;
-            if (!req.at || Date.now() - req.at > 60000) return;
-            const token = ++serial;
-            const email = String(req.email).trim().toLowerCase();
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return;
-            function send(state,message) {
-                if (serial !== token) return;
-                try { GM_setValue(RES,{id:req.id,email,state,message,at:Date.now()}); } catch {}
-            }
-            currentEmail = email;
-            const lookupUntil = Date.now() + 9000;
-            let input = findRealEmail();
-            while (!input && Date.now() < lookupUntil && serial===token) {
-                await delay(180);
-                input = findRealEmail();
-            }
-            if (serial!==token) return;
-            if (!input) { send('unknown','Kolom email pendaftaran tidak ditemukan di halaman Gopath.'); return; }
-            // Kosongkan sebelumnya untuk menghindari status tersisa dari email lama.
-            writeInput(input,'');
-            await delay(35);
-            if (serial!==token) return;
-            networkResponses=[];
-            startAt=Date.now();
-            writeInput(input,email);
-            const deadline = Date.now()+6500;
-            let candidate = null;
-            let candidateAt = 0;
-            while (Date.now()<deadline && serial===token) {
-                await delay(75);
-                if (input.value.trim().toLowerCase() !== email) {
-                    send('unknown','Kolom email berubah selama pengecekan.'); return;
-                }
-                let finding = null;
-                for (const net of networkResponses) {
-                    finding=classifyNetwork(net,email);
-                    if (finding) break;
-                }
-                if (!finding) finding=inspectEmailArea(input);
-                if (finding) {
-                    if (!candidate || candidate.state!==finding.state) {candidate=finding;candidateAt=Date.now();}
-                    // Beri jeda pendek untuk memastikan UI tidak sekadar transisi.
-                    if (Date.now()-candidateAt>=125) {send(candidate.state,candidate.message);return;}
-                }
-            }
-            if (serial===token) send('unknown','Validator situs tidak memberikan konfirmasi bahwa email tersedia/sudah dipakai. Centang format saja tidak dianggap cukup.');
-        }
-
-        GM_addValueChangeListener(REQ, (_name,_old,newValue) => check(newValue));
-        // Permintaan dapat dikirim sebelum tab selesai dimuat.
-        try { check(GM_getValue(REQ,null)); } catch {}
-    }
-
 })();
