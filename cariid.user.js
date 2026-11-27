@@ -811,13 +811,13 @@
   }
   $('prefix-888').onclick=()=>addPrefix888();
   function isNativeMode(){return mode.value==='admin_id'||mode.value==='admin_bank';}
-  function nativeAllowed(){return location.hostname==='agwl2.admitoto.com'&&location.pathname==='/agentplayerlist.php';}
+  function nativeAllowed(){return location.hostname==='agwl2.suksesbogil.com'&&location.pathname==='/agentplayerlist.php';}
   function previewNative(){
     refreshBalance();refreshAccountWarning();
     const box=$('native-preview');box.hidden=false;box.replaceChildren();
     const kind=mode.value==='admin_id'?'id':'bank',values=extractSearchValues(input.value,kind);
     const title=document.createElement('strong');title.textContent=kind==='id'?'USER ID YANG AKAN DICARI':'NOMOR REKENING YANG AKAN DICARI';box.append(title);
-    if(!nativeAllowed()){$('status').textContent='Buka halaman daftar pemain admin';box.append(document.createTextNode(' \u2014 Fitur ini khusus agwl2.admitoto.com/agentplayerlist.php.'));return;}
+    if(!nativeAllowed()){$('status').textContent='Buka halaman daftar pemain admin';box.append(document.createTextNode(' \u2014 Fitur ini khusus agwl2.suksesbogil.com/agentplayerlist.php.'));return;}
     if(values.length===1){const v=document.createElement('div');v.className='native-value';v.textContent=values[0];box.append(v);box.append(document.createTextNode('Tekan Cari di admin untuk mengisi kolom dan menjalankan pencarian.'));$('status').textContent='Siap mencari di admin';}
     else if(values.length>1){box.append(document.createElement('br'));box.append(document.createTextNode('Ada beberapa data. Pilih yang ingin dicari:'));values.forEach(value=>{const b=document.createElement('button');b.textContent=value;b.onclick=()=>runNativeSearch(value);box.append(b);});$('status').textContent='Pilih satu data';}
     else{$('status').textContent=input.value.trim()?'Data belum terbaca':'Tempel data terlebih dahulu';box.append(document.createElement('br'));box.append(document.createTextNode(kind==='id'?'Tempel username, user name, userid, id user, usrid, usr id, user, atau id diikuti nilai ID.':'Contoh: nomor rekening: 0882-2536-4576. Bisa juga tempel nomor saja.'));}
@@ -938,8 +938,8 @@
   let referralWatch='',referralScanTimer=0,referralGeneration=0,referralBusy=false;
   let referralItems=[],referralQueue=[],referralDay=referralDateRange().key;
   const referralCache=new Map();
-  const referralURL='https://agwl2.admitoto.com/referrallist.php';
-  function referralHost(){return location.hostname==='agwl2.admitoto.com';}
+  const referralURL='http://agwl2.suksesbogil.com/referrallist.php';
+  function referralHost(){return location.hostname==='agwl2.suksesbogil.com';}
   function stopReferralWatch(){referralWatch='';clearTimeout(referralScanTimer);referralGeneration++;referralItems=[];referralQueue=[];$('referral-box').hidden=true;}
   function startReferralWatch(number){stopReferralWatch();referralWatch=number;renderReferral();}
   function scheduleReferralScan(){if(referralWatch){clearTimeout(referralScanTimer);referralScanTimer=setTimeout(scanReferralAccounts,600);}}
@@ -1265,7 +1265,7 @@
   window.visualViewport?.addEventListener('scroll',()=>{place();schedulePaint();});
   restoreNativeSearch();
   // QRIS_ADDON_START â€” isolated workflow; existing modes remain unchanged.
-  const Q_URL='https://m2qris.com/staff/disburstment', Q_ADMIN='https://agwl2.admitoto.com/agentplayerlist.php';
+  const Q_URL='https://m2qris.com/staff/disburstment', Q_ADMIN='http://agwl2.suksesbogil.com/agentplayerlist.php';
   const Q_KEY='mf-qris-job-v2', Q_SESSION='mf-qris-worker-v2', Q_OWNER='mf-qris-owner-v2';
   const qMenu=document.createElement('details');
   qMenu.id='qris-menu';
